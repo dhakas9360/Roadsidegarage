@@ -67,7 +67,7 @@ public class GarageController {
         boolean priceRequested = faultTypeId != null && vehicleTypeId != null;
 
         List<NearbyGarageResponse> result = all.stream()
-                .map(g -> new NearbyGarageResponse(g, haversineKm(lat, lng, g.getLatitude(), g.getLongitude()), null))
+                .map(g -> new NearbyGarageResponse(g, com.example.Garage.service.GeoUtils.haversineKm(lat, lng, g.getLatitude(), g.getLongitude()), null))
                 .filter(gd -> gd.getDistanceKm() <= radiusKm)
                 .map(gd -> {
                     if (!priceRequested) return gd;
@@ -84,15 +84,4 @@ public class GarageController {
         return ResponseEntity.ok(result);
     }
 
-    private static double haversineKm(double lat1, double lon1, Double lat2, Double lon2) {
-        if (lat2 == null || lon2 == null) return Double.MAX_VALUE;
-        final int R = 6371;
-        double dLat = Math.toRadians(lat2 - lat1);
-        double dLon = Math.toRadians(lon2 - lon1);
-        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
-                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
-                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        return R * c;
-    }
 }

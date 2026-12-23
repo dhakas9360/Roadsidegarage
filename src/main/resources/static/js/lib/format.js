@@ -16,7 +16,9 @@ export const VEHICLE_EMOJI = {
   TRUCK: "🚚",
 };
 
-export const ACTIVE_STATUSES = new Set(["PENDING", "UNASSIGNED", "ASSIGNED", "IN_PROGRESS"]);
+export const ACTIVE_STATUSES = new Set(["PENDING", "UNASSIGNED", "ASSIGNED", "EN_ROUTE", "IN_PROGRESS"]);
+/** statuses where the technician's live location is shared */
+export const TRACKABLE_STATUSES = new Set(["EN_ROUTE", "IN_PROGRESS"]);
 export const FINISHED_STATUSES = new Set(["COMPLETED", "RATED"]);
 
 /** "BATTERY_ISSUE" -> "Battery issue" */

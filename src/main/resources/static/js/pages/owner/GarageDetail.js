@@ -10,6 +10,7 @@ import LeaderboardTab from "./tabs/LeaderboardTab.js";
 import { api } from "../../api.js";
 import { useRoute } from "../../router.js";
 import { ACTIVE_STATUSES, localDate } from "../../lib/format.js";
+import { useLive } from "../../live.js";
 
 const TABS = [
   { key: "bookings", label: "Bookings", icon: "receipt", Comp: BookingsTab },
@@ -51,6 +52,9 @@ export default function GarageDetail() {
   useEffect(() => {
     loadSummary();
   }, [garageId]);
+  useLive(["booking"], (data, type) => {
+    if (type === "reconnected" || String(data?.garageId) === String(garageId)) loadSummary();
+  });
 
   return html`
     <${Layout} title=${garage?.name || "Garage"} subtitle=${garage?.address} back="/owner/garages">

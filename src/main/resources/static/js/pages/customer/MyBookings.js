@@ -8,7 +8,9 @@ import { RatingStars } from "../../components/RatingStars.js";
 import { SkeletonList, EmptyState } from "../../components/Spinner.js";
 import { api } from "../../api.js";
 import { navigate } from "../../router.js";
-import { ACTIVE_STATUSES, humanize, money, friendlyDate, poll } from "../../lib/format.js";
+import { ACTIVE_STATUSES, TRACKABLE_STATUSES, humanize, money, friendlyDate, poll } from "../../lib/format.js";
+import TrackingMap from "../../components/TrackingMap.js";
+import { useLive } from "../../live.js";
 
 const FILTERS = [
   { key: "active", label: "Active" },
@@ -19,10 +21,29 @@ const FILTERS = [
 const STATUS_HINT = {
   PENDING: "We're confirming your booking…",
   UNASSIGNED: "All technicians are busy — you'll be assigned automatically as soon as one frees up.",
-  ASSIGNED: "A technician is assigned and will start soon.",
+  ASSIGNED: "A technician is assigned. You'll be able to track them live once they set off.",
+  EN_ROUTE: "Your technician is on the way.",
   IN_PROGRESS: "Your technician is working on it.",
   COMPLETED: "All done! How did it go?",
 };
+
+/** The 4-digit code the customer reads out to confirm the job is really done. */
+function CompletionCode({ code, status }) {
+  if (!code) return null;
+  return html`
+    <div className="otp-box">
+      <div className="otp-digits" aria-label=${`Completion code ${code.split("").join(" ")}`}>
+        ${code.split("").map((d, i) => html`<span key=${i}>${d}</span>`)}
+      </div>
+      <div className="otp-text">
+        <strong>Your completion code</strong>
+        ${status === "IN_PROGRESS"
+          ? "Give this to the technician only once your vehicle is fixed."
+          : "Keep it private — share it with the technician only when the job is done."}
+      </div>
+    </div>
+  `;
+}
 
 export default function MyBookings() {
   const [bookings, setBookings] = useState([]);
@@ -40,9 +61,10 @@ export default function MyBookings() {
 
   useEffect(() => {
     load();
-    // live status: refresh every 15s while the page is open
-    return poll(load, 15000);
+    // the live stream refreshes instantly; this slow poll is only a safety net
+    return poll(load, 60000);
   }, []);
+  useLive(["booking"], () => load());
 
   const cancel = async (id) => {
     setBusyId(id);
@@ -64,7 +86,7 @@ export default function MyBookings() {
   );
 
   return html`
-    <${Layout} title="My bookings" subtitle=${activeCount ? `${activeCount} in progress · updates live` : undefined}>
+    <${Layout} title="My bookings" subtitle=${activeCount ? `${activeCount} in progress` : undefined}>
       <${Alert} onClose=${() => setError(null)}>${error}<//>
       ${loading && html`<${SkeletonList} count=${3} />`}
 
@@ -106,6 +128,8 @@ export default function MyBookings() {
 
             <${StatusTracker} status=${b.status} />
             ${STATUS_HINT[b.status] && html`<p className="hint" style=${{ marginTop: 10 }}>${STATUS_HINT[b.status]}</p>`}
+            ${TRACKABLE_STATUSES.has(b.status) && html`<${TrackingMap} bookingId=${b.id} status=${b.status} />`}
+            <${CompletionCode} code=${b.completionCode} status=${b.status} />
 
             <div className="meta-list">
               <span className="meta"><${Icon} name="car" size=${15} /> ${b.vehicle.model || humanize(b.vehicle.vehicleType.name)}${b.vehicle.licensePlate ? ` · ${b.vehicle.licensePlate}` : ""}</span>

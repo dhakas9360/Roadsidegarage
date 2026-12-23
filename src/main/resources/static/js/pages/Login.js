@@ -3,7 +3,7 @@ import html from "../lib/html.js";
 import Button from "../components/Button.js";
 import Icon from "../components/Icon.js";
 import { Alert } from "../components/Layout.js";
-import { api } from "../api.js";
+import { api, consumeSessionExpiredFlag } from "../api.js";
 import { useAuth, homePathForRole, primaryRole } from "../auth.js";
 import { navigate, Link } from "../router.js";
 
@@ -30,6 +30,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [expired] = useState(() => consumeSessionExpiredFlag());
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
 
@@ -54,6 +55,7 @@ export default function Login() {
       subtitle="Flat tyre, dead battery, bad day — let's get you moving."
       footer=${html`<div className="auth-switch">New to RoadFix? <${Link} to="/register" className="link-plain">Create an account<//></div>`}
     >
+      ${expired && !error && html`<${Alert} tone="info">Your session expired. Please log in again.<//>`}
       <${Alert} onClose=${() => setError(null)}>${error}<//>
       <form onSubmit=${submit}>
         <div className="field field-icon">

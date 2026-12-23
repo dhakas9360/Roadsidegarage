@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import html from "../../lib/html.js";
 import Layout, { Alert } from "../../components/Layout.js";
-import Button, { ConfirmButton } from "../../components/Button.js";
+import Button from "../../components/Button.js";
 import Icon from "../../components/Icon.js";
 import StatusBadge from "../../components/StatusBadge.js";
 import { RatingStars } from "../../components/RatingStars.js";
 import { SkeletonList, EmptyState } from "../../components/Spinner.js";
 import { api } from "../../api.js";
-import { ACTIVE_STATUSES, humanize, money, friendlyDate, mapsLink, poll } from "../../lib/format.js";
+import { ACTIVE_STATUSES, TRACKABLE_STATUSES, FINISHED_STATUSES, humanize, money, friendlyDate, mapsLink, poll } from "../../lib/format.js";
+import { useLive } from "../../live.js";
+import useLocationSharing from "../../lib/useLocationSharing.js";
 
 export default function MyJobs() {
   const [jobs, setJobs] = useState([]);
@@ -37,9 +39,14 @@ export default function MyJobs() {
 
   useEffect(() => {
     load();
-    // new jobs can be auto-dispatched at any time — keep the list fresh
-    return poll(load, 15000);
+    // jobs arrive via the live stream; this slow poll is only a safety net
+    return poll(load, 60000);
   }, []);
+  useLive(["booking"], () => load());
+
+  // share GPS while driving to / working at a customer's location
+  const tracking = jobs.some((j) => TRACKABLE_STATUSES.has(j.status));
+  const sharing = useLocationSharing(tracking);
 
   const joinGarage = async (garageId) => {
     setJoiningId(garageId);
@@ -62,6 +69,27 @@ export default function MyJobs() {
       await load();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // completing needs the customer's code; errors are shown inside the job card
+  const [completing, setCompleting] = useState(null); // booking id whose code form is open
+  const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState(null);
+  const submitCode = async (e, id) => {
+    e.preventDefault();
+    setBusyId(id);
+    setCodeError(null);
+    try {
+      await api.patch(`/api/jobs/${id}/complete`, { code });
+      setCompleting(null);
+      setCode("");
+      await load();
+    } catch (err) {
+      setCodeError(err.message);
+      setCode("");
     } finally {
       setBusyId(null);
     }
@@ -106,7 +134,8 @@ export default function MyJobs() {
   }
 
   const active = jobs.filter((j) => ACTIVE_STATUSES.has(j.status));
-  const done = jobs.filter((j) => !ACTIVE_STATUSES.has(j.status));
+  const done = jobs.filter((j) => !ACTIVE_STATUSES.has(j.status)); // history: completed, rated and cancelled
+  const completedCount = jobs.filter((j) => FINISHED_STATUSES.has(j.status)).length;
   const visible = showDone ? done : active;
 
   return html`
@@ -133,9 +162,11 @@ export default function MyJobs() {
         </div>
       </div>
 
+      ${tracking && html`<${ShareBanner} state=${sharing.state} />`}
+
       <div className="stats">
         <div className="stat"><div className="stat-value">${active.length}</div><div className="stat-label">Active</div></div>
-        <div className="stat"><div className="stat-value">${done.length}</div><div className="stat-label">Completed</div></div>
+        <div className="stat"><div className="stat-value">${completedCount}</div><div className="stat-label">Completed</div></div>
         <div className="stat"><div className="stat-value">${profile.ratingCount ? profile.rating.toFixed(1) : "–"}</div><div className="stat-label">Rating</div></div>
       </div>
 
@@ -181,15 +212,65 @@ export default function MyJobs() {
                 ${directions && html`<a className="btn btn-outline btn-sm" href=${directions} target="_blank" rel="noopener"><${Icon} name="navigate" size=${15} /><span>Directions</span></a>`}
               </div>
             `}
+            ${completing === j.id &&
+            html`
+              <form className="fade-in" style=${{ marginTop: 14 }} onSubmit=${(e) => submitCode(e, j.id)}>
+                <label className="label" htmlFor=${`code-${j.id}`}>Customer's 4-digit completion code</label>
+                <input
+                  id=${`code-${j.id}`}
+                  className="input otp-input"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength="4"
+                  pattern="[0-9]{4}"
+                  placeholder="••••"
+                  autoFocus
+                  value=${code}
+                  onChange=${(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                />
+                ${codeError && html`<p className="hint" style=${{ color: "var(--red)" }}>${codeError}</p>`}
+                <p className="hint">The customer sees this code in their app. It confirms the job is really done.</p>
+                <div className="btn-row" style=${{ marginTop: 10 }}>
+                  <${Button} type="button" variant="outline" size="sm" onClick=${() => { setCompleting(null); setCode(""); setCodeError(null); }}>Cancel<//>
+                  <${Button} type="submit" variant="success" size="sm" icon="check" disabled=${code.length !== 4} loading=${busyId === j.id}>Confirm done<//>
+                </div>
+              </form>
+            `}
             <div className="card-footer">
               <span className="price-sm">${money(j.quotedPrice)}</span>
-              ${j.status === "ASSIGNED" && html`<${Button} size="sm" icon="wrench" loading=${busyId === j.id} onClick=${() => act(j.id, "accept")}>Start job<//>`}
-              ${j.status === "IN_PROGRESS" &&
-              html`<${ConfirmButton} size="sm" variant="success" confirmLabel="Tap to confirm done" loading=${busyId === j.id} onConfirm=${() => act(j.id, "complete")}>Mark complete<//>`}
+              <div className="card-actions">
+                ${j.status === "ASSIGNED" &&
+                html`
+                  <${Button} size="sm" variant="ghost" disabled=${busyId === j.id} onClick=${() => act(j.id, "accept")}>Already here<//>
+                  <${Button} size="sm" icon="navigate" loading=${busyId === j.id} onClick=${() => act(j.id, "depart")}>On my way<//>
+                `}
+                ${j.status === "EN_ROUTE" && html`<${Button} size="sm" icon="wrench" loading=${busyId === j.id} onClick=${() => act(j.id, "accept")}>Arrived — start work<//>`}
+                ${j.status === "IN_PROGRESS" &&
+                completing !== j.id &&
+                html`<${Button} size="sm" variant="success" icon="check" onClick=${() => { setCompleting(j.id); setCode(""); setCodeError(null); }}>Complete job<//>`}
+              </div>
             </div>
           </article>
         `;
       })}
     <//>
+  `;
+}
+
+/** Tells the technician whether the customer can currently see them on the map. */
+function ShareBanner({ state }) {
+  if (state === "sharing") {
+    return html`<div className="share-banner on" role="status"><span className="online-dot on"></span>Sharing your live location with the customer</div>`;
+  }
+  if (state === "locating" || state === "idle") {
+    return html`<div className="share-banner off" role="status"><${Icon} name="crosshair" size=${16} />Getting your location…</div>`;
+  }
+  return html`
+    <div className="share-banner off" role="alert">
+      <${Icon} name="alert" size=${16} />
+      ${state === "denied"
+        ? "Location access is blocked, so the customer can't see you coming. Allow location for this site in your browser settings."
+        : "Your location isn't available right now, so the customer can't track you."}
+    </div>
   `;
 }

@@ -8,14 +8,20 @@ import { api } from "../api.js";
 import { useAuth, homePathForRole, primaryRole } from "../auth.js";
 import { navigate } from "../router.js";
 import { timeAgo } from "../lib/format.js";
+import { useLive } from "../live.js";
+
+// lets the top-bar badge update right away instead of on its next refresh
+const announceRead = () => window.dispatchEvent(new CustomEvent("rf:live", { detail: { type: "notifications-read", data: {} } }));
 
 // pick an icon + colour from the message text (notifications are plain strings server-side)
 function kindOf(message) {
   const m = message.toLowerCase();
   if (m.includes("cancel")) return { icon: "x", tone: "red" };
+  if (m.includes("new code")) return { icon: "lock", tone: "amber" };
+  if (m.includes("on the way")) return { icon: "navigate", tone: "blue" };
   if (m.includes("complete")) return { icon: "check", tone: "green" };
   if (m.includes("rating") || m.includes("★")) return { icon: "star", tone: "violet" };
-  if (m.includes("started")) return { icon: "wrench", tone: "blue" };
+  if (m.includes("started") || m.includes("arrived")) return { icon: "wrench", tone: "blue" };
   if (m.includes("assigned") || m.includes("new job")) return { icon: "user", tone: "blue" };
   if (m.includes("pending") || m.includes("needs a technician")) return { icon: "clock", tone: "amber" };
   return { icon: "bell", tone: "" };
@@ -34,18 +40,26 @@ export default function Notifications() {
   const [error, setError] = useState(null);
   const [markingAll, setMarkingAll] = useState(false);
 
-  useEffect(() => {
+  const load = () =>
     api
       .get("/api/notifications")
       .then(setItems)
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
+
+  useEffect(() => {
+    load();
   }, []);
+  // new ones appear at the top as they arrive
+  useLive(["notification"], () => load());
 
   const open = async (n) => {
     if (!n.read) {
       setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
-      api.patch(`/api/notifications/${n.id}/read`).catch(() => {});
+      api
+        .patch(`/api/notifications/${n.id}/read`)
+        .then(announceRead)
+        .catch(() => {});
     }
     if (n.bookingId) navigate(bookingPathFor(role));
   };
@@ -55,6 +69,7 @@ export default function Notifications() {
     try {
       await api.patch("/api/notifications/read-all");
       setItems((prev) => prev.map((n) => ({ ...n, read: true })));
+      announceRead();
     } catch (err) {
       setError(err.message);
     } finally {

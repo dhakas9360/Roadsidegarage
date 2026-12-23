@@ -14,6 +14,7 @@ import java.util.List;
 public interface BookingRepo extends JpaRepository<Booking, Long> {
     long countByGarageAndAppointmentDateAndStatusNot(Garage garage, java.time.LocalDate appointmentDate, BookingStatus excludedStatus);
     List<Booking> findByAssignedMember(GarageMember assignedMember);
+    List<Booking> findByAssignedMemberAndStatusIn(GarageMember assignedMember, java.util.Collection<BookingStatus> statuses);
     List<Booking> findByGarage(Garage garage);
     List<Booking> findByUserId(Long userId);
     boolean existsByVehicle_IdAndStatusIn(Long vehicleId, java.util.Collection<BookingStatus> statuses);
