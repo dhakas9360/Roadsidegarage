@@ -115,7 +115,7 @@ The static frontend (`src/main/resources/static/js/`) is a small SPA with no bun
 - Register (choose a role), login (JWT), logout
 - Profile: view/edit email, phone, nationality, residential address
 - Day/night theme toggle (persisted)
-- Notifications: unread badge (polled every 15s), list, mark read/all read
+- Notifications: unread badge, list, mark read/all read — pushed live over Server-Sent Events
 
 ### 🚗 Customer
 - Describe an issue in free text + **AI-suggested fault type** (OpenAI, optional)
@@ -145,7 +145,8 @@ The static frontend (`src/main/resources/static/js/`) is a small SPA with no bun
 ### 🔧 Technician
 - **Self-service garage join** — browse garages and join one directly (no owner action required)
 - View assigned jobs with customer contact info
-- Accept a job (Assigned → In Progress) and mark it complete (→ Completed)
+- **On my way** (Assigned → En route): shares live GPS location with the customer while driving there
+- **Arrived** (→ In progress), then **complete with the customer's 4-digit code** (→ Completed) — a job can't be closed without the customer confirming it
 - Toggle availability (online/offline for new assignments)
 
 ---
@@ -203,13 +204,16 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 | PATCH | `/api/bookings/{id}/reassign` | Owner | Retry auto-assignment for an unassigned booking |
 | PATCH | `/api/bookings/{id}/assign?technicianId=` | Owner | Manually assign a specific technician |
 | POST | `/api/bookings/{id}/rate` | Customer | Rate a completed job |
+| GET | `/api/bookings/{id}/tracking` | Customer or Owner | Technician's live position, distance and ETA (while en route / in progress) |
 
 ### Jobs — `/api/jobs` *(Technician)*
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/jobs/assigned` | List jobs assigned to the current technician |
-| PATCH | `/api/jobs/{id}/accept` | Assigned → In Progress |
-| PATCH | `/api/jobs/{id}/complete` | In Progress → Completed |
+| PATCH | `/api/jobs/{id}/depart` | Assigned → En route ("on my way") |
+| PATCH | `/api/jobs/{id}/accept` | Assigned / En route → In Progress ("arrived") |
+| PATCH | `/api/jobs/{id}/complete` | In Progress → Completed; body `{"code":"1234"}` = the customer's completion code (5 wrong tries → a new code is issued) |
+| PUT | `/api/jobs/location` | Report the technician's GPS position `{latitude, longitude}` |
 
 ### Garage members (technicians) — `/api/garage-members`
 | Method | Path | Role | Description |
@@ -233,6 +237,11 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 | GET | `/api/notifications/unread-count` | Unread count (polled by the UI) |
 | PATCH | `/api/notifications/{id}/read` | Mark one as read |
 | PATCH | `/api/notifications/read-all` | Mark all as read |
+
+### Live updates — `/api/stream`
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/stream` | Server-Sent Events for the logged-in user: `booking` (a booking changed), `notification`, `location` (technician moved, with distance/ETA). The SPA reads it with `fetch()` so the JWT stays in the `Authorization` header. |
 
 ### AI — `/api/ai` *(Customer, optional — requires `OPENAI_API_KEY`)*
 | Method | Path | Description |
@@ -331,7 +340,7 @@ erDiagram
         Long faultTypeId FK
         Long assignedMemberId FK "nullable"
         date appointmentDate
-        string status "PENDING/UNASSIGNED/ASSIGNED/IN_PROGRESS/COMPLETED/RATED/CANCELLED"
+        string status "PENDING/UNASSIGNED/ASSIGNED/EN_ROUTE/IN_PROGRESS/COMPLETED/RATED/CANCELLED"
         double quotedPrice
         string serviceAddress
         double serviceLatitude
@@ -370,11 +379,12 @@ Notifications are written synchronously (inline, same request thread) by `Notifi
 | Technician assigned (auto, reassigned, or manual) | Customer + technician |
 | Booking cancelled by the garage owner | Customer |
 | Booking cancelled by the customer (already assigned) | Technician |
-| Technician accepts the job | Customer |
+| Technician sets off (on the way) | Customer |
+| Technician arrives and starts | Customer (includes their completion code) |
 | Job marked complete | Customer (prompted to rate) |
 | Job rated | Technician |
 
-The frontend polls `/api/notifications/unread-count` every 15 seconds — there's no WebSocket/SSE push, so there's up to a 15s delay before a new notification's badge appears.
+Notifications and booking changes are pushed instantly over the `/api/stream` Server-Sent Events connection (sent after the database transaction commits); the UI keeps a slow 60s poll only as a fallback, and reconnects automatically if the stream drops.
 
 ---
 
@@ -460,7 +470,8 @@ The included `Dockerfile` is a multi-stage build (Maven build stage → slim JRE
 ## Known limitations
 
 - **Fully synchronous backend** — no `@Async`, scheduled jobs, or message queues. Booking placement, technician assignment, and notification writes all happen inline in one request. The OpenAI call is a blocking HTTP request, so a slow AI response holds a server thread.
-- **No real-time push** — notifications and job status updates rely on 15s polling, not WebSockets/SSE.
+- **Single-instance live updates** — the SSE connections are held in server memory, so running more than one app instance would need a shared message bus (e.g. Redis pub/sub) to fan events out.
+- **ETA is an estimate** — straight-line distance × 1.3 at ~25 km/h, not a routing engine.
 - **No migration tool** — schema changes rely on Hibernate's `ddl-auto=update`, which is fine for a demo but not how you'd manage a production schema long-term.
 - Automated tests: `src/test/java/com/example/Garage/EndToEndFlowTest.java` drives the full HTTP API (security, validation, services, H2) across customer, owner and technician flows. Run with `./mvnw test`.
 - Demo data for a running local instance: `bash scripts/seed-dev-data.sh` (local dev accounts `owner1` / `tech1` / `cust1`).

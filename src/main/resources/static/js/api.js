@@ -13,6 +13,33 @@ export function setSession(session) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+export const SESSION_EXPIRED_EVENT = "rf:session-expired";
+const EXPIRED_FLAG = "roadfix.sessionExpired";
+
+/** Forget the login everywhere: storage, the React auth state (via an event), and the route. */
+export function expireSession() {
+  const hadSession = Boolean(getSession());
+  setSession(null);
+  if (hadSession) {
+    try {
+      sessionStorage.setItem(EXPIRED_FLAG, "1");
+    } catch {}
+  }
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  window.location.hash = "#/login";
+}
+
+/** true once after an expiry, so the login page can say why the user is there */
+export function consumeSessionExpiredFlag() {
+  try {
+    const v = sessionStorage.getItem(EXPIRED_FLAG);
+    sessionStorage.removeItem(EXPIRED_FLAG);
+    return v === "1";
+  } catch {
+    return false;
+  }
+}
+
 class ApiError extends Error {
   constructor(message, status) {
     super(message);
@@ -37,8 +64,9 @@ async function request(method, path, body) {
   }
 
   if (res.status === 401 && !path.startsWith("/auth/")) {
-    setSession(null);
-    window.location.hash = "#/login";
+    // tell AuthProvider too: clearing storage alone left the app "logged in" in memory,
+    // so /login rendered a blank page until a manual reload
+    expireSession();
     throw new ApiError("Session expired, please log in again", 401);
   }
 

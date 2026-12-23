@@ -1,6 +1,7 @@
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import html from "./lib/html.js";
-import { getSession, setSession } from "./api.js";
+import { getSession, setSession, SESSION_EXPIRED_EVENT } from "./api.js";
+import { startLive, stopLive } from "./live.js";
 
 const AuthContext = createContext(null);
 
@@ -19,6 +20,20 @@ export function homePathForRole(role) {
 
 export function AuthProvider({ children }) {
   const [session, setSessionState] = useState(() => getSession());
+
+  // an API call came back 401: drop the in-memory session too, so the app shows the login page
+  useEffect(() => {
+    const onExpired = () => setSessionState(null);
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
+
+  // one live-update connection per logged-in session; closed on logout
+  useEffect(() => {
+    if (!session?.token) return undefined;
+    startLive();
+    return () => stopLive();
+  }, [session?.token]);
 
   const value = useMemo(
     () => ({

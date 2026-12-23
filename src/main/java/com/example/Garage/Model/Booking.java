@@ -1,6 +1,7 @@
 package com.example.Garage.Model;
 
 import jakarta.persistence.*;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -9,6 +10,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "bookings")
+@EntityListeners(com.example.Garage.service.BookingChangeListener.class)
 @Data
 @NoArgsConstructor
 public class Booking {
@@ -50,6 +52,19 @@ public class Booking {
     private LocalDateTime createdAt;
     private LocalDateTime completedAt;
     private LocalDateTime ratedAt;
+    private LocalDateTime departedAt;  // technician set off (EN_ROUTE)
+    private LocalDateTime startedAt;   // technician arrived and started (IN_PROGRESS)
+
+    // 4-digit code the customer gives the technician to confirm the job is really done.
+    // Never serialized directly: only the booking's own customer sees it, via completionCode below.
+    @JsonIgnore
+    private String completionOtp;
+    @JsonIgnore
+    private Integer completionOtpFailures;
+
+    // populated only for the booking's customer (see BookingController); not persisted
+    @Transient
+    private String completionCode;
 
     // populated on read by BookingContactEnricher; not persisted
     @Transient

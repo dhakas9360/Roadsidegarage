@@ -1,5 +1,6 @@
 package com.example.Garage.security;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -26,6 +27,9 @@ public class SecurityConfig {
         http
                 .csrf().disable()
                 .authorizeHttpRequests()
+                // the live-update stream (SseEmitter) writes events on ASYNC dispatches after the
+                // original, already-authorised request; re-checking them would fail without a token
+                .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                 .requestMatchers("/auth/**", "/", "/h2-console/**",
                         "/index.html", "/favicon.ico", "/css/**", "/js/**", "/assets/**").permitAll()
                 .anyRequest().authenticated()

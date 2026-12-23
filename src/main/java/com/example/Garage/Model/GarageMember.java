@@ -22,11 +22,13 @@ public class GarageMember {
 
     private Double latitude;
     private Double longitude;
+    // when latitude/longitude were last reported by the technician's device
+    private java.time.LocalDateTime locationUpdatedAt;
 
     // whether the technician is currently able to accept new jobs
     private boolean available = true;
 
-    // count of active jobs assigned (ASSIGNED or IN_PROGRESS)
+    // count of active jobs assigned (ASSIGNED, EN_ROUTE or IN_PROGRESS)
     private Integer activeJobs = 0;
 
     // running average rating from completed & rated jobs, used to pick assignees

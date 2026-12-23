@@ -5,8 +5,10 @@ import { navigate } from "../router.js";
 import { api } from "../api.js";
 import Icon from "./Icon.js";
 import { getTheme, applyTheme } from "../theme.js";
+import { useLive } from "../live.js";
 
-const POLL_MS = 15000;
+// the live stream pushes new notifications instantly; polling is only a safety net
+const POLL_MS = 60000;
 
 export default function TopBar({ title, subtitle, back, actions }) {
   const { logout, session } = useAuth();
@@ -29,21 +31,20 @@ export default function TopBar({ title, subtitle, back, actions }) {
     };
   }, [menuOpen]);
 
+  const refreshUnread = () =>
+    api
+      .get("/api/notifications/unread-count")
+      .then((r) => setUnread(r.count))
+      .catch(() => {});
+
   useEffect(() => {
     if (!session) return;
-    let cancelled = false;
-    const poll = () =>
-      api
-        .get("/api/notifications/unread-count")
-        .then((r) => !cancelled && setUnread(r.count))
-        .catch(() => {});
-    poll();
-    const interval = setInterval(poll, POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
+    refreshUnread();
+    const interval = setInterval(refreshUnread, POLL_MS);
+    return () => clearInterval(interval);
   }, [session]);
+  // new notification pushed by the server, or the user just read some on the notifications page
+  useLive(["notification", "notifications-read"], () => session && refreshUnread());
 
   const go = (path) => {
     setMenuOpen(false);

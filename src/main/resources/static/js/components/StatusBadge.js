@@ -5,6 +5,7 @@ const LABELS = {
   PENDING: "Pending",
   UNASSIGNED: "Finding technician",
   ASSIGNED: "Technician assigned",
+  EN_ROUTE: "On the way",
   IN_PROGRESS: "In progress",
   COMPLETED: "Completed",
   RATED: "Rated",
@@ -12,7 +13,7 @@ const LABELS = {
 };
 
 // wording from the technician's point of view
-const TECH_LABELS = { ASSIGNED: "New job", RATED: "Rated by customer" };
+const TECH_LABELS = { ASSIGNED: "New job", EN_ROUTE: "Driving there", RATED: "Rated by customer" };
 
 export default function StatusBadge({ status, viewer }) {
   const label = (viewer === "technician" && TECH_LABELS[status]) || LABELS[status] || status.replace("_", " ");
@@ -22,37 +23,24 @@ export default function StatusBadge({ status, viewer }) {
 const STEPS = [
   { key: "REQUESTED", label: "Requested" },
   { key: "ASSIGNED", label: "Assigned" },
-  { key: "IN_PROGRESS", label: "On the job" },
+  { key: "EN_ROUTE", label: "On the way" },
+  { key: "IN_PROGRESS", label: "Fixing" },
   { key: "DONE", label: "Done" },
 ];
 
-function stepIndex(status) {
-  switch (status) {
-    case "PENDING":
-    case "UNASSIGNED":
-      return 0;
-    case "ASSIGNED":
-      return 1;
-    case "IN_PROGRESS":
-      return 2;
-    case "COMPLETED":
-    case "RATED":
-      return 3;
-    default:
-      return -1;
-  }
-}
+const STEP_INDEX = { PENDING: 0, UNASSIGNED: 0, ASSIGNED: 1, EN_ROUTE: 2, IN_PROGRESS: 3, COMPLETED: 4, RATED: 4 };
 
 /** Horizontal progress tracker for a booking's lifecycle. Hidden for cancelled bookings. */
 export function StatusTracker({ status }) {
-  const current = stepIndex(status);
+  const current = STEP_INDEX[status] ?? -1;
   if (current < 0) return null;
+  const last = STEPS.length - 1;
   return html`
-    <ol className="tracker" aria-label="Booking progress">
+    <ol className="tracker" style=${{ gridTemplateColumns: `repeat(${STEPS.length}, 1fr)` }} aria-label="Booking progress">
       ${STEPS.map((s, i) => {
-        const state = i < current || (i === current && current === 3) ? "done" : i === current ? "current" : "todo";
+        const state = i < current || (i === current && current === last) ? "done" : i === current ? "current" : "todo";
         return html`
-          <li key=${s.key} className=${`tracker-step ${state}`}>
+          <li key=${s.key} className=${`tracker-step ${state}`} aria-current=${state === "current" ? "step" : undefined}>
             <span className="tracker-dot">${state === "done" ? html`<${Icon} name="check" size=${12} strokeWidth=${3} />` : null}</span>
             <span className="tracker-label">${s.label}</span>
           </li>

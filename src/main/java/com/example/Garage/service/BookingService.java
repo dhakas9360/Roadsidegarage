@@ -25,7 +25,11 @@ public class BookingService {
 
     /** Statuses in which a booking still occupies the vehicle (job not finished or cancelled). */
     public static final Set<BookingStatus> ACTIVE_STATUSES =
-            EnumSet.of(BookingStatus.PENDING, BookingStatus.UNASSIGNED, BookingStatus.ASSIGNED, BookingStatus.IN_PROGRESS);
+            EnumSet.of(BookingStatus.PENDING, BookingStatus.UNASSIGNED, BookingStatus.ASSIGNED, BookingStatus.EN_ROUTE, BookingStatus.IN_PROGRESS);
+
+    /** Statuses in which the assigned technician counts the booking as one of their active jobs. */
+    public static final Set<BookingStatus> TECHNICIAN_ACTIVE_STATUSES =
+            EnumSet.of(BookingStatus.ASSIGNED, BookingStatus.EN_ROUTE, BookingStatus.IN_PROGRESS);
 
     private final BookingRepo bookingRepo;
     private final GarageRepo garageRepo;
@@ -119,7 +123,7 @@ public class BookingService {
         }
 
         GarageMember member = booking.getAssignedMember();
-        if (member != null && (booking.getStatus() == BookingStatus.ASSIGNED || booking.getStatus() == BookingStatus.IN_PROGRESS)) {
+        if (member != null && TECHNICIAN_ACTIVE_STATUSES.contains(booking.getStatus())) {
             member.setActiveJobs(Math.max(0, (member.getActiveJobs() == null ? 0 : member.getActiveJobs()) - 1));
             garageMemberRepo.save(member);
         }
@@ -195,9 +199,17 @@ public class BookingService {
         return booking;
     }
 
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+
+    /** Random 4-digit code (0000-9999) the customer reads out to confirm the job is done. */
+    public static String newCompletionCode() {
+        return String.format("%04d", RANDOM.nextInt(10_000));
+    }
+
     private Booking assignToBooking(Booking booking, GarageMember technician) {
         booking.setAssignedMember(technician);
         booking.setStatus(BookingStatus.ASSIGNED);
+        if (booking.getCompletionOtp() == null) booking.setCompletionOtp(newCompletionCode());
         technician.setActiveJobs((technician.getActiveJobs() == null ? 0 : technician.getActiveJobs()) + 1);
         garageMemberRepo.save(technician);
         Booking saved = bookingRepo.save(booking);

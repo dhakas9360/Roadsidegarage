@@ -7,7 +7,9 @@ import StatusBadge from "../../../components/StatusBadge.js";
 import { RatingStars } from "../../../components/RatingStars.js";
 import { SkeletonList, EmptyState } from "../../../components/Spinner.js";
 import { api } from "../../../api.js";
-import { ACTIVE_STATUSES, humanize, money, friendlyDate, poll } from "../../../lib/format.js";
+import { ACTIVE_STATUSES, TRACKABLE_STATUSES, humanize, money, friendlyDate, poll } from "../../../lib/format.js";
+import { useLive } from "../../../live.js";
+import TrackingMap from "../../../components/TrackingMap.js";
 
 const FILTERS = [
   { key: "active", label: "Active" },
@@ -31,6 +33,7 @@ export default function BookingsTab({ garageId, onChange }) {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const [mapFor, setMapFor] = useState(null); // booking id whose live map is open
   const [chosenFilter, setFilter] = useState(null);
 
   const load = () =>
@@ -44,8 +47,11 @@ export default function BookingsTab({ garageId, onChange }) {
 
   useEffect(() => {
     load();
-    return poll(load, 15000);
+    return poll(load, 60000);
   }, [garageId]);
+  useLive(["booking"], (data, type) => {
+    if (type === "reconnected" || String(data?.garageId) === String(garageId)) load();
+  });
 
   const run = async (id, fn) => {
     setBusyId(id);
@@ -114,6 +120,16 @@ export default function BookingsTab({ garageId, onChange }) {
             ${b.technicianName && html`<span className="meta"><${Icon} name="wrench" size=${15} /> ${b.technicianName}</span>`}
             ${b.status === "RATED" && html`<span className="meta"><${RatingStars} value=${b.rating} />${b.ratingComment && html`<span className="muted">“${b.ratingComment}”</span>`}</span>`}
           </div>
+
+          ${TRACKABLE_STATUSES.has(b.status) &&
+          html`
+            <div style=${{ marginTop: 10 }}>
+              <${Button} size="sm" variant="ghost" icon="navigate" onClick=${() => setMapFor(mapFor === b.id ? null : b.id)}>
+                ${mapFor === b.id ? "Hide live map" : "Track technician"}
+              <//>
+            </div>
+            ${mapFor === b.id && html`<${TrackingMap} bookingId=${b.id} status=${b.status} compact />`}
+          `}
 
           ${b.status === "UNASSIGNED" &&
           html`

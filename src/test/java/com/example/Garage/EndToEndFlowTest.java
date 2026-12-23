@@ -133,6 +133,21 @@ class EndToEndFlowTest {
         return call(get("/api/notifications"), token, null).body();
     }
 
+    /** The customer's 4-digit completion code for a booking (only visible on their own bookings list). */
+    private String codeFor(String customer, long bookingId) throws Exception {
+        for (JsonNode b : call(get("/api/bookings/my"), customer, null).body()) {
+            if (b.get("id").asLong() == bookingId) return b.get("completionCode").asText();
+        }
+        throw new AssertionError("booking " + bookingId + " not in customer's list");
+    }
+
+    /** Technician completes a job using the code the customer reads out. */
+    private Resp complete(String tech, String customer, long bookingId) throws Exception {
+        Resp r = call(patch("/api/jobs/" + bookingId + "/complete"), tech, Map.of("code", codeFor(customer, bookingId)));
+        assertThat(r.status()).as(String.valueOf(r.body())).isEqualTo(200);
+        return r;
+    }
+
     // ---------------------------------------------------------------- happy path
 
     @Test
@@ -161,11 +176,11 @@ class EndToEndFlowTest {
         assertThat(jobs.body().get(0).get("customerPhone").asText()).isEqualTo("+919800000000");
 
         // cannot complete before accepting
-        assertThat(call(patch("/api/jobs/" + id + "/complete"), tech, null).status()).isEqualTo(409);
+        assertThat(call(patch("/api/jobs/" + id + "/complete"), tech, Map.of("code", codeFor(w.customer, id))).status()).isEqualTo(409);
         assertThat(call(patch("/api/jobs/" + id + "/accept"), tech, null).body().get("status").asText()).isEqualTo("IN_PROGRESS");
         // cannot rate before completion
         assertThat(call(post("/api/bookings/" + id + "/rate"), w.customer, Map.of("rating", 5)).status()).isEqualTo(409);
-        assertThat(call(patch("/api/jobs/" + id + "/complete"), tech, null).body().get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(complete(tech, w.customer, id).body().get("status").asText()).isEqualTo("COMPLETED");
 
         Resp me = call(get("/api/garage-members/me"), tech, null);
         assertThat(me.body().get("activeJobs").asInt()).isZero();
@@ -262,7 +277,7 @@ class EndToEndFlowTest {
         assertThat(call(get("/api/garage-members/me"), tech, null).body().get("activeJobs").asInt()).isEqualTo(3);
 
         call(patch("/api/jobs/" + ids[0] + "/accept"), tech, null);
-        call(patch("/api/jobs/" + ids[0] + "/complete"), tech, null);
+        complete(tech, w.customer, ids[0]);
 
         // finishing a job frees a slot -> the queued booking is dispatched automatically
         JsonNode mine = call(get("/api/bookings/my"), w.customer, null).body();

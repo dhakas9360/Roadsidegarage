@@ -2,7 +2,9 @@ package com.example.Garage.Controller;
 
 import com.example.Garage.Dto.BookingRequest;
 import com.example.Garage.Dto.RateBookingRequest;
+import com.example.Garage.Dto.TrackingResponse;
 import com.example.Garage.Model.Booking;
+import com.example.Garage.Model.BookingStatus;
 import com.example.Garage.Model.Garage;
 import com.example.Garage.Repository.BookingRepo;
 import com.example.Garage.Repository.GarageRepo;
@@ -39,14 +41,36 @@ public class BookingController {
                 request.getGarageId(), request.getFaultTypeId(), request.getVehicleId(),
                 request.getAppointmentDate(), currentUserService.getCurrentUserId(),
                 request.getServiceAddress(), request.getServiceLatitude(), request.getServiceLongitude());
-        return ResponseEntity.ok(contactEnricher.enrich(booking));
+        return ResponseEntity.ok(revealCode(contactEnricher.enrich(booking)));
     }
 
     @GetMapping("/my")
     @PreAuthorize("hasAuthority('ROLE_USER')")
     public ResponseEntity<List<Booking>> myBookings() {
-        return ResponseEntity.ok(contactEnricher.enrich(bookingRepo.findByUserId(currentUserService.getCurrentUserId())));
+        List<Booking> bookings = contactEnricher.enrich(bookingRepo.findByUserId(currentUserService.getCurrentUserId()));
+        bookings.forEach(this::revealCode);
+        return ResponseEntity.ok(bookings);
     }
+
+    /** Live position of the assigned technician + ETA, for the booking's customer or garage owner. */
+    @GetMapping("/{id}/tracking")
+    @PreAuthorize("hasAuthority('ROLE_USER') or hasAuthority('ROLE_GARAGE_OWNER')")
+    public ResponseEntity<TrackingResponse> tracking(@PathVariable Long id) {
+        return ResponseEntity.ok(jobService.tracking(id, currentUserService.getCurrentUserId()));
+    }
+
+    /**
+     * The completion code is for the customer's eyes only (they read it out when the job is done),
+     * so it is copied into the response only on the customer's own endpoints, and only while the
+     * job can still be completed.
+     */
+    private Booking revealCode(Booking booking) {
+        if (CODE_VISIBLE.contains(booking.getStatus())) booking.setCompletionCode(booking.getCompletionOtp());
+        return booking;
+    }
+
+    private static final java.util.Set<BookingStatus> CODE_VISIBLE =
+            java.util.EnumSet.of(BookingStatus.ASSIGNED, BookingStatus.EN_ROUTE, BookingStatus.IN_PROGRESS);
 
     @GetMapping("/garage/{garageId}")
     @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER')")
