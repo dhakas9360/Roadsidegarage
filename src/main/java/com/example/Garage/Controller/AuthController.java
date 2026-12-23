@@ -11,11 +11,14 @@ import com.example.Garage.security.JwtUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.validation.Valid;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -53,6 +56,7 @@ public class AuthController {
         user.setEmail(request.getEmail());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setPhone(request.getPhone());
+        user.setCreatedAt(LocalDateTime.now());
 
         if (roles == null || roles.isEmpty()) {
             Role userRole = roleRepository.findByName("ROLE_USER").orElseGet(() -> roleRepository.save(new Role("ROLE_USER")));
@@ -70,8 +74,20 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
-        authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
+        try {
+            authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
+        } catch (DisabledException e) {
+            // Spring checks "disabled" before the password; only say so to someone who knows the password,
+            // otherwise this would reveal which usernames exist and are blocked
+            boolean passwordOk = userRepository.findByUsername(request.getUsername())
+                    .map(u -> passwordEncoder.matches(request.getPassword(), u.getPassword()))
+                    .orElse(false);
+            if (passwordOk) throw e;
+            throw new BadCredentialsException("Bad credentials");
+        }
         User user = userRepository.findByUsername(request.getUsername()).orElseThrow(() -> new RuntimeException("User not found"));
+        user.setLastLoginAt(LocalDateTime.now());
+        userRepository.save(user);
 
         List<String> roles = user.getRoles().stream().map(Role::getName).collect(Collectors.toList());
         String token = jwtUtils.generateJwtToken(user.getUsername(), roles);

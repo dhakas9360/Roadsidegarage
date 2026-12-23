@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -33,7 +34,11 @@ public class User {
     @Column(length = 500)
     private String residentialAddress;
 
+    // false = blocked by a platform admin: can't sign in, and existing sessions stop working
     private boolean enabled = true;
+
+    private LocalDateTime createdAt;   // NULL for accounts created before this was recorded
+    private LocalDateTime lastLoginAt;
 
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(name = "user_roles",

@@ -20,6 +20,11 @@ import GarageDetail from "./pages/owner/GarageDetail.js";
 
 import MyJobs from "./pages/technician/MyJobs.js";
 
+import AdminDashboard from "./pages/admin/Dashboard.js";
+import AdminUsers from "./pages/admin/Users.js";
+import AdminGarages from "./pages/admin/Garages.js";
+import AdminBookings from "./pages/admin/Bookings.js";
+
 const PUBLIC_ROUTES = { "/login": Login, "/register": Register };
 
 const PROTECTED_ROUTES = {
@@ -38,6 +43,11 @@ const PROTECTED_ROUTES = {
   "/owner/garage": { role: "ROLE_GARAGE_OWNER", Component: GarageDetail },
 
   "/technician/jobs": { role: "ROLE_GARAGE_MEMBER", Component: MyJobs },
+
+  "/admin": { role: "ROLE_ADMIN", Component: AdminDashboard },
+  "/admin/users": { role: "ROLE_ADMIN", Component: AdminUsers },
+  "/admin/garages": { role: "ROLE_ADMIN", Component: AdminGarages },
+  "/admin/bookings": { role: "ROLE_ADMIN", Component: AdminBookings },
 };
 
 export default function App() {

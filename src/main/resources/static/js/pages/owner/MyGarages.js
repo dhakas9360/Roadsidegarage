@@ -60,7 +60,9 @@ export default function MyGarages() {
               </div>
               <span style=${{ color: "var(--faint)" }}><${Icon} name="chevron" size=${20} /></span>
             </div>
-            ${g.priceCount === 0 &&
+            ${g.suspended &&
+            html`<div className="alert alert-error" style=${{ marginTop: 12, marginBottom: 0 }}><span className="alert-text"><strong>Suspended by RoadFix support.</strong> Hidden from search and not taking new bookings.</span></div>`}
+            ${!g.suspended && g.priceCount === 0 &&
             html`<div className="alert alert-warning" style=${{ marginTop: 12, marginBottom: 0 }}><span className="alert-text">Not visible to customers yet — tap to add prices.</span></div>`}
             <div className="card-footer">
               <${RatingStars} value=${g.rating} count=${g.ratingCount || 0} />

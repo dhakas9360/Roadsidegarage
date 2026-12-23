@@ -9,4 +9,5 @@ import java.util.List;
 @Repository
 public interface GarageRepo extends JpaRepository<Garage, Long> {
     List<Garage> findByOwnerUserId(Long ownerUserId);
+    long countBySuspendedTrue();
 }

@@ -149,6 +149,13 @@ The static frontend (`src/main/resources/static/js/`) is a small SPA with no bun
 - **Arrived** (→ In progress), then **complete with the customer's 4-digit code** (→ Completed) — a job can't be closed without the customer confirming it
 - Toggle availability (online/offline for new assignments)
 
+### 🛡️ Platform admin
+Nobody can sign up as an admin. The account is created on startup from the `ADMIN_USERNAME` / `ADMIN_PASSWORD` environment variables (see `AdminBootstrap`). The admin's screens are under `#/admin`:
+- **Overview**: revenue from finished jobs (all time and last 30 days), bookings per day for the last 7 days, bookings by status, average rating, accounts by role, new sign-ups, plus a **Needs attention** list (bookings waiting for a technician, garages with no prices, suspended garages, disabled accounts)
+- **Users**: search by name/email/phone, filter by role, see join date and last sign-in, and **disable / re-enable** an account. A disabled user is signed out at once (their live connection is closed and their token stops working), can't sign in, and a disabled technician is taken offline so they get no new jobs. Admins can't disable themselves.
+- **Garages**: owner, technicians, prices and booking counts, and **suspend / reinstate**. A suspended garage is hidden from search and takes no new bookings (jobs already booked can still be finished), and its owner is notified.
+- **Bookings**: the newest 300 bookings with customer, technician, vehicle and price, filterable by status, and **cancel** any active booking (customer, garage and technician are all notified).
+
 ---
 
 ## REST API reference
@@ -237,6 +244,17 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 | GET | `/api/notifications/unread-count` | Unread count (polled by the UI) |
 | PATCH | `/api/notifications/{id}/read` | Mark one as read |
 | PATCH | `/api/notifications/read-all` | Mark all as read |
+
+### Platform admin — `/api/admin` *(Admin only)*
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/admin/stats` | Platform numbers: users by role, garages, bookings by status, revenue, last 7 days |
+| GET | `/api/admin/users?q=&role=` | Accounts, newest first (max 500). Never includes password hashes |
+| PATCH | `/api/admin/users/{id}/enabled` | `{"enabled": false}` blocks an account and signs it out; `true` re-enables it |
+| GET | `/api/admin/garages` | Every garage, including suspended ones, with counts |
+| PATCH | `/api/admin/garages/{id}/suspended` | `{"suspended": true}` hides a garage and stops new bookings; `false` reinstates it |
+| GET | `/api/admin/bookings?status=` | Newest 300 bookings, optionally one status |
+| PATCH | `/api/admin/bookings/{id}/cancel` | Cancel an active booking on everyone's behalf |
 
 ### Live updates — `/api/stream`
 | Method | Path | Description |
@@ -365,7 +383,11 @@ erDiagram
 - `USER_ROLES` is an implicit join table (`@ManyToMany` between `User` and `Role`) — a user can hold multiple roles, though the app's registration flow only assigns one.
 - `garage_members.user_id` has a **unique constraint** — a technician account can belong to at most one garage, ever. This is what makes the self-join flow safe (no re-join races).
 - `garage_service_prices` has a composite unique constraint on `(garage_id, fault_type_id, vehicle_type_id)` — one price per combination per garage.
-- Schema is managed by Hibernate (`spring.jpa.hibernate.ddl-auto=update`) — no migration tool (Flyway/Liquibase) is in use; tables are created/updated automatically from the entity classes on startup.
+- Also stored: `users.created_at` / `users.last_login_at` (shown to admins; empty for accounts made before V2) and `garages.suspended`.
+- **The schema is managed by Flyway.** Migrations live in `src/main/resources/db/migration` and run in order on startup; Flyway records what ran in the `flyway_schema_history` table. Hibernate only *validates* (`ddl-auto=validate`): if the tables don't match the entities, the app refuses to start instead of quietly changing the database.
+  - `V1__baseline.sql` is the schema exactly as Hibernate built it before Flyway (checked column by column on PostgreSQL). A database that already existed then, like the live one, is not rebuilt: Flyway marks it as version 1 (`baseline-on-migrate`) and runs only V2 onwards.
+  - `V2__admin_panel.sql` adds the admin columns and drops the old `bookings_status_check` constraint (which the removed `SchemaPatcher` used to drop on every start).
+  - **To change the schema:** change the entity *and* add a new file `V3__what_changed.sql` (the next number). Never edit a migration that has already been deployed: Flyway checks their checksums and will refuse to start. Write SQL that PostgreSQL and H2 both accept, then run `./mvnw test`: `PostgresMigrationTest` runs every migration on a real PostgreSQL.
 
 ---
 
@@ -383,6 +405,8 @@ Notifications are written synchronously (inline, same request thread) by `Notifi
 | Technician arrives and starts | Customer (includes their completion code) |
 | Job marked complete | Customer (prompted to rate) |
 | Job rated | Technician |
+| Booking cancelled by an admin | Customer + garage owner + technician |
+| Garage suspended / reinstated by an admin | Garage owner |
 
 Notifications and booking changes are pushed instantly over the `/api/stream` Server-Sent Events connection (sent after the database transaction commits); the UI keeps a slow 60s poll only as a fallback, and reconnects automatically if the stream drops.
 
@@ -402,6 +426,7 @@ src/main/java/com/example/Garage/
 
 src/main/resources/
 ├── application.properties
+├── db/migration/     Flyway migrations (V1__baseline.sql, V2__admin_panel.sql, ...)
 └── static/
     ├── index.html
     ├── css/styles.css
@@ -454,6 +479,9 @@ None are required for local dev — all fall back to safe defaults for H2. For p
 | `H2_CONSOLE_ENABLED` | Set `false` in production | `true` |
 | `MAX_ACTIVE_JOBS_PER_TECHNICIAN` | Concurrent jobs a technician can hold before new bookings queue | `3` |
 | `OPENAI_API_KEY` | Enables the AI fault-classification feature (optional) | *(unset — feature disabled)* |
+| `ADMIN_USERNAME` | Platform admin account to create on startup (if that account already exists, it is given the admin role and its password is left alone) | *(unset — no admin)* |
+| `ADMIN_PASSWORD` | Password for a new admin account, at least 10 characters. You can remove it after the first successful start | *(unset)* |
+| `ADMIN_EMAIL` | Email for a new admin account (optional) | `<username>@admin.roadfix.invalid` |
 
 ---
 
@@ -463,7 +491,8 @@ The included `Dockerfile` is a multi-stage build (Maven build stage → slim JRE
 
 1. Web service builds from the `Dockerfile`.
 2. A managed Render **PostgreSQL** instance provides persistence (see env vars above).
-3. Free-tier caveats: the web service spins down after inactivity (first request after idle takes ~50s+ to wake), and Render's free Postgres tier is time-limited.
+3. Free-tier caveats: the web service spins down after inactivity (first request after idle takes ~50s+ to wake), and Render's free Postgres tier is time-limited (it expires after about 30 days). A free **Neon** Postgres doesn't expire; use the direct (non-pooled) connection with `jdbc:postgresql://<host>/<db>?sslmode=require`.
+4. On every start Flyway brings the database up to date before the app serves requests; the logs show `Migrating schema ... to version ...` or `Schema ... is up to date`. If a migration or the schema check fails, the new deploy fails to start and Render keeps the previous version running.
 
 ---
 
@@ -472,6 +501,6 @@ The included `Dockerfile` is a multi-stage build (Maven build stage → slim JRE
 - **Fully synchronous backend** — no `@Async`, scheduled jobs, or message queues. Booking placement, technician assignment, and notification writes all happen inline in one request. The OpenAI call is a blocking HTTP request, so a slow AI response holds a server thread.
 - **Single-instance live updates** — the SSE connections are held in server memory, so running more than one app instance would need a shared message bus (e.g. Redis pub/sub) to fan events out.
 - **ETA is an estimate** — straight-line distance × 1.3 at ~25 km/h, not a routing engine.
-- **No migration tool** — schema changes rely on Hibernate's `ddl-auto=update`, which is fine for a demo but not how you'd manage a production schema long-term.
-- Automated tests: `src/test/java/com/example/Garage/EndToEndFlowTest.java` drives the full HTTP API (security, validation, services, H2) across customer, owner and technician flows. Run with `./mvnw test`.
-- Demo data for a running local instance: `bash scripts/seed-dev-data.sh` (local dev accounts `owner1` / `tech1` / `cust1`).
+- **One admin level** — every admin can do everything in the panel; there are no finer-grained admin permissions or audit log of admin actions yet.
+- Automated tests (`./mvnw test`): `EndToEndFlowTest`, `LiveTrackingFlowTest` and `AdminPanelFlowTest` drive the full HTTP API (security, validation, services, H2) across customer, owner, technician and admin flows. `PostgresMigrationTest` runs the Flyway migrations on a real embedded PostgreSQL (no Docker needed), both on an empty database and on a pre-Flyway database full of data.
+- Demo data for a running local instance: `bash scripts/seed-dev-data.sh` (local dev accounts `owner1` / `tech1` / `cust1`). `run-dev.cmd` also creates a local admin, `admin` / `devpass1234`, but only when no `SPRING_DATASOURCE_URL` is set (in-memory H2).

@@ -44,6 +44,9 @@ public class BookingService {
                                  String serviceAddress, Double serviceLatitude, Double serviceLongitude) {
         Garage garage = garageRepo.findById(garageId)
                 .orElseThrow(() -> new ResourceNotFoundException("Garage not found"));
+        if (garage.isSuspended()) {
+            throw new InvalidStateTransitionException("This garage isn't accepting bookings right now. Please choose another garage.");
+        }
 
         Vehicle vehicle = vehicleRepo.findById(vehicleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found"));
@@ -116,7 +119,23 @@ public class BookingService {
         if (!isBookingOwner && !isGarageOwner) {
             throw new ForbiddenActionException("You cannot cancel this booking");
         }
+        return cancel(booking, isBookingOwner ? CancelledBy.CUSTOMER : CancelledBy.GARAGE);
+    }
 
+    /** A platform admin stepping in (stuck or problem booking): everyone involved is told. */
+    public Booking cancelByAdmin(Long bookingId) {
+        Booking booking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
+        return cancel(booking, CancelledBy.ADMIN);
+    }
+
+    private enum CancelledBy {
+        CUSTOMER("customer"), GARAGE("garage"), ADMIN("RoadFix support");
+        final String label;
+        CancelledBy(String label) { this.label = label; }
+    }
+
+    private Booking cancel(Booking booking, CancelledBy by) {
         if (booking.getStatus() == BookingStatus.COMPLETED || booking.getStatus() == BookingStatus.RATED
                 || booking.getStatus() == BookingStatus.CANCELLED) {
             throw new InvalidStateTransitionException("Cannot cancel a booking that is " + booking.getStatus());
@@ -131,13 +150,18 @@ public class BookingService {
         booking.setStatus(BookingStatus.CANCELLED);
         Booking saved = bookingRepo.save(booking);
 
-        if (isGarageOwner && !isBookingOwner) {
+        if (by != CancelledBy.CUSTOMER) {
             notificationService.notify(saved.getUserId(),
-                    "Your booking at " + saved.getGarage().getName() + " was cancelled by the garage.", saved.getId());
+                    "Your booking at " + saved.getGarage().getName() + " was cancelled by the " + by.label + ".", saved.getId());
+        }
+        if (by == CancelledBy.ADMIN) {
+            notificationService.notify(saved.getGarage().getOwnerUserId(),
+                    "Booking #" + saved.getId() + " at " + saved.getGarage().getName() + " was cancelled by RoadFix support.",
+                    saved.getId());
         }
         if (member != null) {
             notificationService.notify(member.getUserId(),
-                    "A job assigned to you was cancelled by the " + (isBookingOwner ? "customer" : "garage") + ".",
+                    "A job assigned to you was cancelled by the " + by.label + ".",
                     saved.getId());
             // the technician just freed up a slot -> hand them the next waiting booking, if any
             dispatchWaitingBookings(saved.getGarage().getId());

@@ -676,3 +676,51 @@ details.manual[open] summary { margin-bottom: 8px; }
 
 /* "Live" connection dot in the top bar */
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: inline-block; margin-left: 6px; vertical-align: 2px; box-shadow: 0 0 0 3px var(--green-soft); }
+
+/* ---- Platform admin ---- */
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.stats-2 { grid-template-columns: repeat(2, 1fr); }
+.stats-2 .stat-value { font-size: 22px; }
+.stat-link { font: inherit; color: inherit; text-align: left; cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease; }
+.stat-link:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
+.stat-link:focus-visible { outline: none; box-shadow: var(--focus); }
+.card-muted { opacity: .72; }
+.warn-text, .warn-text strong { color: var(--amber); }
+
+.attention { border-color: color-mix(in srgb, var(--amber) 35%, var(--border)); }
+.attention .card-title { margin-bottom: 6px; color: var(--amber); }
+.attention-row {
+  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 0; border: 0; border-top: 1px solid var(--border); background: none;
+  font: inherit; font-size: 14px; color: var(--ink); text-align: left; cursor: pointer;
+}
+.attention-row:first-of-type { border-top: 0; }
+.attention-row svg { color: var(--faint); flex-shrink: 0; }
+.attention-row:hover span { text-decoration: underline; }
+
+.mini-stats { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.mini-stats strong { color: var(--ink); font-weight: 750; }
+
+.detail-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin-top: 10px; font-size: 13.5px; min-width: 0; }
+.detail-grid > * { min-width: 0; }
+.detail-grid a { color: var(--accent-ink); }
+
+/* bookings-per-day chart: one series, thin bars anchored to the baseline, value on hover/focus */
+.week-chart { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; height: 132px; align-items: end; }
+.week-col { position: relative; display: flex; flex-direction: column; align-items: center; height: 100%; outline: none; }
+.week-track { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--border); }
+.week-bar { width: 60%; max-width: 26px; min-height: 2px; background: var(--accent); border-radius: 4px 4px 0 0; transition: filter .15s ease; }
+.week-bar.zero { background: var(--border-strong); }
+.week-label { font-size: 11.5px; color: var(--muted); font-weight: 600; margin-top: 6px; }
+.week-label.today { color: var(--ink); font-weight: 750; }
+.week-tip {
+  position: absolute; bottom: calc(100% - 8px); left: 50%; transform: translateX(-50%);
+  background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 650; line-height: 1.35;
+  padding: 6px 9px; border-radius: 8px; white-space: nowrap; text-align: center;
+  opacity: 0; pointer-events: none; transition: opacity .12s ease; z-index: 2;
+}
+.week-tip span { font-weight: 500; opacity: .75; }
+.week-col:hover .week-tip, .week-col:focus-visible .week-tip { opacity: 1; }
+.week-col:hover .week-bar, .week-col:focus-visible .week-bar { filter: brightness(1.08); }
+.card-footer .muted .price-sm { color: var(--ink); }

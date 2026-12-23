@@ -15,6 +15,7 @@ const ROLE_LABELS = {
   ROLE_USER: "Customer",
   ROLE_GARAGE_OWNER: "Garage owner",
   ROLE_GARAGE_MEMBER: "Technician",
+  ROLE_ADMIN: "Platform admin",
 };
 
 function DetailRow({ icon, label, value }) {

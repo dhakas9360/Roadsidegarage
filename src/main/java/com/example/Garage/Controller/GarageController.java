@@ -41,7 +41,8 @@ public class GarageController {
     @GetMapping
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<List<Garage>> listGarages() {
-        return ResponseEntity.ok(garageRepo.findAll());
+        // suspended garages are hidden from everyone but their owner (/my) and admins (/api/admin/garages)
+        return ResponseEntity.ok(garageRepo.findAll().stream().filter(g -> !g.isSuspended()).collect(Collectors.toList()));
     }
 
     @GetMapping("/my")
@@ -63,7 +64,7 @@ public class GarageController {
             @RequestParam(required = false) Long faultTypeId,
             @RequestParam(required = false) Long vehicleTypeId) {
 
-        List<Garage> all = garageRepo.findAll();
+        List<Garage> all = garageRepo.findAll().stream().filter(g -> !g.isSuspended()).collect(Collectors.toList());
         boolean priceRequested = faultTypeId != null && vehicleTypeId != null;
 
         List<NearbyGarageResponse> result = all.stream()

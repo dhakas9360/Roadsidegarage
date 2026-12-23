@@ -18,6 +18,10 @@ import java.util.Collections;
 @Component
 public class JwtFilter extends OncePerRequestFilter {
 
+    /** Request attribute the 401 entry point reads to explain why the request was rejected. */
+    public static final String AUTH_ERROR_ATTRIBUTE = "roadfix.authError";
+    public static final String ACCOUNT_DISABLED_MESSAGE = "This account has been disabled. Contact RoadFix support.";
+
     @Autowired
     private JwtUtils jwtUtils;
 
@@ -45,6 +49,11 @@ public class JwtFilter extends OncePerRequestFilter {
                 userDetails = userDetailsService.loadUserByUsername(username);
             } catch (Exception ex) {
                 // token for an account that no longer exists -> treat as unauthenticated (401), not a 500
+                userDetails = null;
+            }
+            if (userDetails != null && !userDetails.isEnabled()) {
+                // blocked by an admin after this token was issued: the request stays unauthenticated (401)
+                request.setAttribute(AUTH_ERROR_ATTRIBUTE, ACCOUNT_DISABLED_MESSAGE);
                 userDetails = null;
             }
             if (userDetails != null && jwtUtils.validateJwtToken(token)) {

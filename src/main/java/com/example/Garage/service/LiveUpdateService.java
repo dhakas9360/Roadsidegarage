@@ -54,6 +54,25 @@ public class LiveUpdateService {
         });
     }
 
+    /**
+     * Close every open stream of a user (account disabled by an admin). Their browser reconnects,
+     * gets a 401 and drops back to the login page.
+     */
+    public void disconnectUser(Long userId) {
+        if (userId == null) return;
+        afterCommit(() -> {
+            List<SseEmitter> list = emittersByUser.remove(userId);
+            if (list == null) return;
+            for (SseEmitter emitter : list) {
+                try {
+                    emitter.complete();
+                } catch (Exception ignored) {
+                    // already closed
+                }
+            }
+        });
+    }
+
     public int openStreams(Long userId) {
         List<SseEmitter> list = emittersByUser.get(userId);
         return list == null ? 0 : list.size();

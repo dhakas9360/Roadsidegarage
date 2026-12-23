@@ -16,27 +16,41 @@ export function setSession(session) {
 export const SESSION_EXPIRED_EVENT = "rf:session-expired";
 const EXPIRED_FLAG = "roadfix.sessionExpired";
 
-/** Forget the login everywhere: storage, the React auth state (via an event), and the route. */
-export function expireSession() {
+/**
+ * Forget the login everywhere: storage, the React auth state (via an event), and the route.
+ * reason: the server's explanation (e.g. "This account has been disabled..."), shown on the login page.
+ */
+export function expireSession(reason) {
   const hadSession = Boolean(getSession());
   setSession(null);
   if (hadSession) {
     try {
-      sessionStorage.setItem(EXPIRED_FLAG, "1");
+      sessionStorage.setItem(EXPIRED_FLAG, reason || "1");
     } catch {}
   }
   window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
   window.location.hash = "#/login";
 }
 
-/** true once after an expiry, so the login page can say why the user is there */
+/** Once after an expiry: why the user is back on the login page (a message), or null. */
 export function consumeSessionExpiredFlag() {
   try {
     const v = sessionStorage.getItem(EXPIRED_FLAG);
     sessionStorage.removeItem(EXPIRED_FLAG);
-    return v === "1";
+    if (!v) return null;
+    return v === "1" ? "Your session expired. Please log in again." : v;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+/** The server's specific explanation in a 401 response ({error: "..."}), if it gave one. */
+export async function authErrorReason(res) {
+  try {
+    const body = await res.clone().json();
+    return body?.error && body.error !== "Authentication required" ? body.error : null;
+  } catch {
+    return null;
   }
 }
 
@@ -66,8 +80,9 @@ async function request(method, path, body) {
   if (res.status === 401 && !path.startsWith("/auth/")) {
     // tell AuthProvider too: clearing storage alone left the app "logged in" in memory,
     // so /login rendered a blank page until a manual reload
-    expireSession();
-    throw new ApiError("Session expired, please log in again", 401);
+    const reason = await authErrorReason(res);
+    expireSession(reason);
+    throw new ApiError(reason || "Session expired, please log in again", 401);
   }
 
   const text = await res.text();
