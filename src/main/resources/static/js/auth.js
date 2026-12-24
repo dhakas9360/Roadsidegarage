@@ -5,7 +5,7 @@ import { startLive, stopLive } from "./live.js";
 
 const AuthContext = createContext(null);
 
-const ROLE_PRIORITY = ["ROLE_GARAGE_OWNER", "ROLE_GARAGE_MEMBER", "ROLE_USER"];
+const ROLE_PRIORITY = ["ROLE_ADMIN", "ROLE_GARAGE_OWNER", "ROLE_GARAGE_MEMBER", "ROLE_USER"];
 
 export function primaryRole(roles) {
   if (!roles) return null;
@@ -13,6 +13,7 @@ export function primaryRole(roles) {
 }
 
 export function homePathForRole(role) {
+  if (role === "ROLE_ADMIN") return "/admin";
   if (role === "ROLE_GARAGE_OWNER") return "/owner/garages";
   if (role === "ROLE_GARAGE_MEMBER") return "/technician/jobs";
   return "/customer/home";

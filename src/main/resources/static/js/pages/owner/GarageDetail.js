@@ -76,7 +76,10 @@ export default function GarageDetail() {
         </div>
       `}
 
+      ${garage?.suspended &&
+      html`<div className="alert alert-error"><span className="alert-text"><strong>This garage is suspended by RoadFix support.</strong> Customers can't see it or book it. Jobs already booked can still be finished. Contact support to get it reinstated.</span></div>`}
       ${stats &&
+      !garage?.suspended &&
       stats.prices === 0 &&
       tab !== "prices" &&
       html`

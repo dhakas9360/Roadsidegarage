@@ -55,7 +55,7 @@ export default function Login() {
       subtitle="Flat tyre, dead battery, bad day — let's get you moving."
       footer=${html`<div className="auth-switch">New to RoadFix? <${Link} to="/register" className="link-plain">Create an account<//></div>`}
     >
-      ${expired && !error && html`<${Alert} tone="info">Your session expired. Please log in again.<//>`}
+      ${expired && !error && html`<${Alert} tone=${expired.includes("disabled") ? "warning" : "info"}>${expired}<//>`}
       <${Alert} onClose=${() => setError(null)}>${error}<//>
       <form onSubmit=${submit}>
         <div className="field field-icon">

@@ -41,7 +41,9 @@ public class SecurityConfig {
                 .exceptionHandling().authenticationEntryPoint((request, response, ex) -> {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                     response.setContentType("application/json");
-                    response.getWriter().write("{\"error\":\"Authentication required\"}");
+                    Object reason = request.getAttribute(JwtFilter.AUTH_ERROR_ATTRIBUTE);
+                    String message = reason != null ? reason.toString() : "Authentication required";
+                    response.getWriter().write("{\"error\":\"" + message.replace("\"", "'") + "\"}");
                 });
 
         http.addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);

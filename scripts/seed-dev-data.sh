@@ -3,6 +3,8 @@
 #   owner1 / tech1 / cust1  (password: devpass123)  -- local dev only
 #   one garage in Bengaluru priced for every fault x vehicle type, tech1 joined to it,
 #   cust1 with one SEDAN.
+# The platform admin can't be created through the API: run-dev.cmd creates admin / devpass1234
+# (or start the app with ADMIN_USERNAME / ADMIN_PASSWORD set).
 # Usage: bash scripts/seed-dev-data.sh [base-url]
 set -euo pipefail
 BASE="${1:-http://localhost:8080}"

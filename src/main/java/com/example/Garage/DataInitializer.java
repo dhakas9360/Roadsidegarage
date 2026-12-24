@@ -23,6 +23,7 @@ public class DataInitializer {
         seedRole("ROLE_USER");
         seedRole("ROLE_GARAGE_OWNER");
         seedRole("ROLE_GARAGE_MEMBER");
+        seedRole("ROLE_ADMIN"); // platform admin; never self-assignable (see AuthController), see AdminBootstrap
 
         seedVehicleType("HATCHBACK");
         seedVehicleType("SEDAN");

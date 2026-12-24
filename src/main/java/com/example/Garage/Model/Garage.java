@@ -25,4 +25,7 @@ public class Garage {
     // running average of ratings earned by this garage's technicians
     private Double rating = 0.0;
     private Integer ratingCount = 0;
+
+    // set by a platform admin: hidden from search and closed to new bookings
+    private boolean suspended = false;
 }

@@ -15,6 +15,13 @@ const NAV = {
     { to: "/owner/garages/new", icon: "plus", label: "Add garage" },
     { to: "/profile", icon: "user", label: "Profile" },
   ],
+  ROLE_ADMIN: [
+    { to: "/admin", icon: "chart", label: "Overview", match: (p) => p === "/admin" },
+    { to: "/admin/users", icon: "users", label: "Users" },
+    { to: "/admin/garages", icon: "garage", label: "Garages" },
+    { to: "/admin/bookings", icon: "receipt", label: "Bookings" },
+    { to: "/profile", icon: "user", label: "Profile" },
+  ],
   ROLE_GARAGE_MEMBER: [
     { to: "/technician/jobs", icon: "wrench", label: "Jobs" },
     { to: "/profile", icon: "user", label: "Profile" },

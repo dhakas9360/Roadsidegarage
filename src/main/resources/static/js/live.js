@@ -6,7 +6,7 @@
 // *what* changed; components re-fetch through the normal API to get the data.
 
 import { useEffect, useRef, useState } from "react";
-import { getSession, expireSession } from "./api.js";
+import { getSession, expireSession, authErrorReason } from "./api.js";
 
 let controller = null;
 let retryDelay = 1000;
@@ -51,8 +51,9 @@ async function connect() {
       signal: myController.signal,
     });
     if (res.status === 401 || res.status === 403) {
+      const reason = await authErrorReason(res);
       stopLive();
-      expireSession(); // token expired or account gone: back to the login page
+      expireSession(reason); // token expired, account gone or disabled: back to the login page
       return;
     }
     if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);

@@ -13,4 +13,11 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Boolean existsByUsername(String username);
     Boolean existsByEmail(String email);
     List<User> findByRoles_Name(String roleName);
+
+    long countByEnabledFalse();
+    long countByCreatedAtAfter(java.time.LocalDateTime since);
+
+    /** [role name, number of users with it] */
+    @org.springframework.data.jpa.repository.Query("select r.name, count(u) from User u join u.roles r group by r.name")
+    List<Object[]> countUsersByRole();
 }
