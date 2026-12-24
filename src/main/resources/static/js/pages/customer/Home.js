@@ -346,6 +346,7 @@ export default function Home() {
                 id="describe"
                 className="input"
                 placeholder="e.g. grinding noise when I brake"
+                maxLength="500"
                 value=${describeText}
                 onChange=${(e) => setDescribeText(e.target.value)}
               />
