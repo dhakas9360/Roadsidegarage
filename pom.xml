@@ -111,6 +111,16 @@
 
 	<build>
 		<plugins>
+			<!-- the other tests create dozens of accounts from one address; RateLimitTest turns limits back on -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<systemPropertyVariables>
+						<app.rate-limit.enabled>false</app.rate-limit.enabled>
+					</systemPropertyVariables>
+				</configuration>
+			</plugin>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>

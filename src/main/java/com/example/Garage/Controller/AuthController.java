@@ -35,6 +35,7 @@ public class AuthController {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
+    private final com.example.Garage.ratelimit.LoginAttemptService loginAttempts;
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) {
@@ -74,6 +75,7 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
+        loginAttempts.beforeAttempt(request.getUsername());
         try {
             authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
         } catch (DisabledException e) {
@@ -85,6 +87,7 @@ public class AuthController {
             if (passwordOk) throw e;
             throw new BadCredentialsException("Bad credentials");
         }
+        loginAttempts.onSuccess(request.getUsername());
         User user = userRepository.findByUsername(request.getUsername()).orElseThrow(() -> new RuntimeException("User not found"));
         user.setLastLoginAt(LocalDateTime.now());
         userRepository.save(user);

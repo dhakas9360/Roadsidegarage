@@ -67,6 +67,13 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<?> handleTooMany(TooManyRequestsException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                .body(Map.of("error", ex.getMessage()));
+    }
+
     /** Waited too long for another request on the same garage to finish (only under very heavy load). */
     @ExceptionHandler(PessimisticLockingFailureException.class)
     public ResponseEntity<?> handleLockTimeout(PessimisticLockingFailureException ex) {
