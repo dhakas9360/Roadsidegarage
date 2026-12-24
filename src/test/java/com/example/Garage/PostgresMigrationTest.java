@@ -30,13 +30,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PostgresMigrationTest {
 
     private static final HttpClient HTTP = HttpClient.newHttpClient();
+    /** made up per run, so the repository holds no password-like literals */
+    private static final String PW = "t-" + java.util.UUID.randomUUID();
 
     private static ConfigurableApplicationContext startApp(EmbeddedPostgres pg) {
         return SpringApplication.run(GarageApplication.class,
                 "--server.port=0",
                 "--spring.datasource.url=" + pg.getJdbcUrl("postgres", "postgres"),
                 "--spring.datasource.username=postgres",
-                "--spring.datasource.password=postgres",
+                // the embedded server trusts local connections, so no password is needed (or committed)
+                "--spring.datasource.password=",
                 "--spring.datasource.driverClassName=org.postgresql.Driver",
                 "--spring.devtools.restart.enabled=false");
     }
@@ -63,8 +66,8 @@ class PostgresMigrationTest {
                 assertThat(history(jdbc)).allMatch(r -> Boolean.TRUE.equals(r.get("success")));
 
                 assertThat(post(app, "/auth/register", "{\"username\":\"pgfresh\",\"email\":\"pgfresh@test.dev\","
-                        + "\"password\":\"pass1234\",\"phone\":\"+919800000001\"}")).isEqualTo(200);
-                assertThat(post(app, "/auth/login", "{\"username\":\"pgfresh\",\"password\":\"pass1234\"}")).isEqualTo(200);
+                        + "\"password\":\"" + PW + "\",\"phone\":\"+919800000001\"}")).isEqualTo(200);
+                assertThat(post(app, "/auth/login", "{\"username\":\"pgfresh\",\"password\":\"" + PW + "\"}")).isEqualTo(200);
                 assertThat(jdbc.queryForObject("select count(*) from users where username='pgfresh' "
                         + "and created_at is not null and last_login_at is not null", Long.class)).isEqualTo(1);
             }
@@ -91,7 +94,7 @@ class PostgresMigrationTest {
                     + "('PENDING','UNASSIGNED','ASSIGNED','IN_PROGRESS','COMPLETED','RATED','CANCELLED'))");
             jdbc.update("insert into roles (name) values ('ROLE_USER'), ('ROLE_GARAGE_OWNER')");
             jdbc.update("insert into users (username, email, password, phone, enabled) values (?,?,?,?,true)",
-                    "olduser", "old@test.dev", new BCryptPasswordEncoder().encode("oldpass123"), "+919800000002");
+                    "olduser", "old@test.dev", new BCryptPasswordEncoder().encode(PW), "+919800000002");
             jdbc.update("insert into user_roles (user_id, role_id) select u.id, r.id from users u, roles r "
                     + "where u.username='olduser' and r.name='ROLE_USER'");
             jdbc.update("insert into garages (owner_user_id, name, address, latitude, longitude, daily_capacity, rating, rating_count) "
@@ -112,7 +115,7 @@ class PostgresMigrationTest {
                 assertThat(jdbc.queryForObject("select created_at from users", Object.class)).isNull();
 
                 // the existing account still signs in (and now has its sign-in recorded)
-                assertThat(post(app, "/auth/login", "{\"username\":\"olduser\",\"password\":\"oldpass123\"}")).isEqualTo(200);
+                assertThat(post(app, "/auth/login", "{\"username\":\"olduser\",\"password\":\"" + PW + "\"}")).isEqualTo(200);
                 assertThat(jdbc.queryForObject("select last_login_at from users", Object.class)).isNotNull();
 
                 // the stale CHECK constraint is gone, so newer statuses can be saved
