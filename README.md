@@ -1,4 +1,4 @@
-# RoadFix (RoadsideGarage)
+# Mechloo (RoadsideGarage)
 
 A full-stack, role-based roadside assistance and garage-booking platform. Customers describe a vehicle fault, get matched to a nearby garage, and get a technician auto-assigned — end to end, with live status tracking and ratings.
 
@@ -26,7 +26,7 @@ A full-stack, role-based roadside assistance and garage-booking platform. Custom
 
 ## Overview
 
-RoadFix has three roles that all share one login system:
+Mechloo has three roles that all share one login system:
 
 | Role | Can do |
 |---|---|

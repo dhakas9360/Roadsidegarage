@@ -1,5 +1,6 @@
 package com.example.Garage.service;
 
+import com.example.Garage.Brand;
 import com.example.Garage.Model.*;
 import com.example.Garage.Repository.*;
 import com.example.Garage.exception.ForbiddenActionException;
@@ -138,7 +139,7 @@ public class BookingService {
     }
 
     private enum CancelledBy {
-        CUSTOMER("customer"), GARAGE("garage"), ADMIN("RoadFix support");
+        CUSTOMER("the customer"), GARAGE("the garage"), ADMIN(Brand.SUPPORT);
         final String label;
         CancelledBy(String label) { this.label = label; }
     }
@@ -160,16 +161,16 @@ public class BookingService {
 
         if (by != CancelledBy.CUSTOMER) {
             notificationService.notify(saved.getUserId(),
-                    "Your booking at " + saved.getGarage().getName() + " was cancelled by the " + by.label + ".", saved.getId());
+                    "Your booking at " + saved.getGarage().getName() + " was cancelled by " + by.label + ".", saved.getId());
         }
         if (by == CancelledBy.ADMIN) {
             notificationService.notify(saved.getGarage().getOwnerUserId(),
-                    "Booking #" + saved.getId() + " at " + saved.getGarage().getName() + " was cancelled by RoadFix support.",
+                    "Booking #" + saved.getId() + " at " + saved.getGarage().getName() + " was cancelled by " + Brand.SUPPORT + ".",
                     saved.getId());
         }
         if (member != null) {
             notificationService.notify(member.getUserId(),
-                    "A job assigned to you was cancelled by the " + by.label + ".",
+                    "A job assigned to you was cancelled by " + by.label + ".",
                     saved.getId());
             // the technician just freed up a slot -> hand them the next waiting booking, if any
             dispatchWaitingBookings(saved.getGarage().getId());

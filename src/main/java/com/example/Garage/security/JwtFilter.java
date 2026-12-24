@@ -20,7 +20,7 @@ public class JwtFilter extends OncePerRequestFilter {
 
     /** Request attribute the 401 entry point reads to explain why the request was rejected. */
     public static final String AUTH_ERROR_ATTRIBUTE = "roadfix.authError";
-    public static final String ACCOUNT_DISABLED_MESSAGE = "This account has been disabled. Contact RoadFix support.";
+    public static final String ACCOUNT_DISABLED_MESSAGE = "This account has been disabled. Contact " + com.example.Garage.Brand.SUPPORT + ".";
 
     @Autowired
     private JwtUtils jwtUtils;

@@ -331,7 +331,7 @@ class AdminPanelFlowTest {
         // the owner still sees it, marked suspended, and was told why
         JsonNode mine = call(get("/api/garages/my"), s.owner, null).body();
         assertThat(mine.get(0).get("suspended").asBoolean()).isTrue();
-        assertThat(messages(s.owner)).anyMatch(m -> m.contains("suspended by RoadFix support"));
+        assertThat(messages(s.owner)).anyMatch(m -> m.contains("suspended by Mechloo support"));
 
         assertThat(call(patch("/api/admin/garages/" + s.garageId + "/suspended"), admin, Map.of("suspended", false)).status()).isEqualTo(200);
         assertThat(s.visibleNearby()).isTrue();
@@ -360,9 +360,9 @@ class AdminPanelFlowTest {
         assertThat(cancel.status()).isEqualTo(200);
         assertThat(cancel.body().get("status").asText()).isEqualTo("CANCELLED");
 
-        assertThat(messages(s.customer)).anyMatch(m -> m.contains("cancelled by the RoadFix support"));
-        assertThat(messages(s.owner)).anyMatch(m -> m.contains("cancelled by RoadFix support"));
-        assertThat(messages(s.tech)).anyMatch(m -> m.contains("cancelled by the RoadFix support"));
+        assertThat(messages(s.customer)).anyMatch(m -> m.contains("cancelled by Mechloo support"));
+        assertThat(messages(s.owner)).anyMatch(m -> m.contains("cancelled by Mechloo support"));
+        assertThat(messages(s.tech)).anyMatch(m -> m.contains("cancelled by Mechloo support"));
 
         // the technician's slot was freed
         assertThat(call(get("/api/garage-members/me"), s.tech, null).body().get("activeJobs").asInt()).isZero();

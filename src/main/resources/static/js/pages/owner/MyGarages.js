@@ -1,3 +1,4 @@
+import { APP_NAME } from "../../lib/brand.js";
 import { useEffect, useState } from "react";
 import html from "../../lib/html.js";
 import Layout, { Alert } from "../../components/Layout.js";
@@ -61,7 +62,7 @@ export default function MyGarages() {
               <span style=${{ color: "var(--faint)" }}><${Icon} name="chevron" size=${20} /></span>
             </div>
             ${g.suspended &&
-            html`<div className="alert alert-error" style=${{ marginTop: 12, marginBottom: 0 }}><span className="alert-text"><strong>Suspended by RoadFix support.</strong> Hidden from search and not taking new bookings.</span></div>`}
+            html`<div className="alert alert-error" style=${{ marginTop: 12, marginBottom: 0 }}><span className="alert-text"><strong>Suspended by ${APP_NAME} support.</strong> Hidden from search and not taking new bookings.</span></div>`}
             ${!g.suspended && g.priceCount === 0 &&
             html`<div className="alert alert-warning" style=${{ marginTop: 12, marginBottom: 0 }}><span className="alert-text">Not visible to customers yet — tap to add prices.</span></div>`}
             <div className="card-footer">

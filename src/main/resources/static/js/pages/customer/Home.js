@@ -1,3 +1,4 @@
+import { APP_NAME } from "../../lib/brand.js";
 import { useEffect, useState } from "react";
 import html from "../../lib/html.js";
 import Layout from "../../components/Layout.js";
@@ -246,11 +247,11 @@ export default function Home() {
     );
   };
 
-  if (loading) return html`<${Layout} title="RoadFix"><${SkeletonList} count=${3} /><//>`;
+  if (loading) return html`<${Layout} title=${APP_NAME}><${SkeletonList} count=${3} /><//>`;
 
   if (vehicles.length === 0) {
     return html`
-      <${Layout} title="RoadFix">
+      <${Layout} title=${APP_NAME}>
         <div className="home-hero">
           <h2>Hey ${session?.username || "there"} 👋</h2>
           <p>Let's get your vehicle on file first.</p>
@@ -275,7 +276,7 @@ export default function Home() {
   const radiusPct = ((form.radiusKm - 5) / 95) * 100;
 
   return html`
-    <${Layout} title="RoadFix">
+    <${Layout} title=${APP_NAME}>
       <div className="home-hero">
         <h2>Hey ${session?.username || "there"} 👋</h2>
         <p>What's wrong with your ride today?</p>
