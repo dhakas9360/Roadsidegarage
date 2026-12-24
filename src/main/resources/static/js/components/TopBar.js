@@ -1,3 +1,4 @@
+import { APP_NAME } from "../lib/brand.js";
 import { useEffect, useRef, useState } from "react";
 import html from "../lib/html.js";
 import { useAuth } from "../auth.js";
@@ -67,7 +68,7 @@ export default function TopBar({ title, subtitle, back, actions }) {
             ? html`<button className="icon-btn" aria-label="Back" onClick=${() => navigate(back)}><${Icon} name="back" size=${20} /></button>`
             : html`<span className="brand-mark" aria-hidden="true"><${Icon} name="wrench" size=${16} strokeWidth=${2.4} /></span>`}
           <div className="topbar-titles">
-            <h1 className="topbar-title">${title || "RoadFix"}</h1>
+            <h1 className="topbar-title">${title || APP_NAME}</h1>
             ${subtitle && html`<div className="topbar-sub">${subtitle}</div>`}
           </div>
         </div>

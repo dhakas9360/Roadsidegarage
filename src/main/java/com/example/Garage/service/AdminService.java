@@ -1,5 +1,6 @@
 package com.example.Garage.service;
 
+import com.example.Garage.Brand;
 import com.example.Garage.Dto.AdminGarageResponse;
 import com.example.Garage.Dto.AdminStatsResponse;
 import com.example.Garage.Dto.AdminUserResponse;
@@ -139,7 +140,7 @@ public class AdminService {
             garage.setSuspended(suspended);
             garageRepo.save(garage);
             notificationService.notify(garage.getOwnerUserId(), suspended
-                    ? garage.getName() + " was suspended by RoadFix support. It's hidden from search and can't take new bookings. Contact support to resolve this."
+                    ? garage.getName() + " was suspended by " + Brand.SUPPORT + ". It's hidden from search and can't take new bookings. Contact support to resolve this."
                     : garage.getName() + " is active again and visible to customers.", null);
         }
         return toGarageResponse(garage, garageCounts());

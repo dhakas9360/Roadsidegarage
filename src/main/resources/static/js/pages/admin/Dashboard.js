@@ -1,3 +1,4 @@
+import { APP_NAME } from "../../lib/brand.js";
 import { useEffect, useState } from "react";
 import html from "../../lib/html.js";
 import Layout, { Alert } from "../../components/Layout.js";
@@ -95,7 +96,7 @@ export default function AdminDashboard() {
     : [];
 
   return html`
-    <${Layout} title="Admin overview" subtitle="The whole RoadFix platform">
+    <${Layout} title="Admin overview" subtitle=${`The whole ${APP_NAME} platform`}>
       <${Alert} onClose=${() => setError(null)}>${error}<//>
       ${!stats && !error && html`<${SkeletonList} count=${3} />`}
       ${stats &&

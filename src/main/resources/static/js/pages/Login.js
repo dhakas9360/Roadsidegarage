@@ -1,3 +1,4 @@
+import { APP_NAME } from "../lib/brand.js";
 import { useState } from "react";
 import html from "../lib/html.js";
 import Button from "../components/Button.js";
@@ -18,7 +19,7 @@ export function AuthShell({ title, subtitle, children, footer }) {
         </div>
         <div className="card">${children}</div>
         ${footer}
-        <div className="auth-footer">RoadFix · Created by <a href="mailto:dhakaankit357@gmail.com">Ankit Dhaka</a></div>
+        <div className="auth-footer">${APP_NAME} · Created by <a href="mailto:dhakaankit357@gmail.com">Ankit Dhaka</a></div>
       </div>
     </div>
   `;
@@ -53,7 +54,7 @@ export default function Login() {
     <${AuthShell}
       title="Welcome back"
       subtitle="Flat tyre, dead battery, bad day — let's get you moving."
-      footer=${html`<div className="auth-switch">New to RoadFix? <${Link} to="/register" className="link-plain">Create an account<//></div>`}
+      footer=${html`<div className="auth-switch">New to ${APP_NAME}? <${Link} to="/register" className="link-plain">Create an account<//></div>`}
     >
       ${expired && !error && html`<${Alert} tone=${expired.includes("disabled") ? "warning" : "info"}>${expired}<//>`}
       <${Alert} onClose=${() => setError(null)}>${error}<//>
