@@ -107,6 +107,25 @@ Several booking rules are "check, then write": the garage's daily limit, one act
 
 `ConcurrentBookingTest` fires these scenarios from parallel threads at the real app on a real PostgreSQL and checks the database afterwards: daily limit, double-tap, job cap, cancel vs. complete, duplicate and simultaneous ratings, and that every technician's job counter matches their open bookings.
 
+### Rate limiting
+
+`RateLimitFilter` runs right after `JwtFilter` and answers `429 Too Many Requests` (with a `Retry-After` header and a readable message) when a caller goes over a limit. Signed-in callers are counted per account, so people sharing a network don't share a limit.
+
+| What | Limit | Counted per |
+|---|---|---|
+| Wrong passwords (`LoginAttemptService`) | 10, then one more try a minute; a successful login clears it | username |
+| Login requests | 60 a minute | IP address |
+| New accounts | 30 an hour | IP address |
+| AI fault suggestions | 10 a minute | account |
+| Placing bookings | 10 a minute | account |
+| Everything under `/api` and `/auth` | 300 a minute | account, or IP address before sign-in |
+
+- The numbers are the `app.rate-limit.*` settings in `application.properties`. The per-IP ones are generous because mobile networks put many customers behind one address.
+- The IP address comes from `X-Forwarded-For`, which a client can fake. That can dodge the per-IP limits, but not the per-account ones.
+- Someone who knows a username can use up its wrong-password tries, which makes that user wait too (about a minute per try).
+- Counts are kept in the server's memory: they reset on restart, and several instances would each count separately.
+- The test suite runs with limits off (`pom.xml`), and `RateLimitTest` turns them on.
+
 ### Frontend architecture
 
 The static frontend (`src/main/resources/static/js/`) is a small SPA with no bundler:
@@ -492,6 +511,7 @@ None are required for local dev — all fall back to safe defaults for H2. For p
 | `H2_CONSOLE_ENABLED` | Set `false` in production | `true` |
 | `MAX_ACTIVE_JOBS_PER_TECHNICIAN` | Concurrent jobs a technician can hold before new bookings queue | `3` |
 | `OPENAI_API_KEY` | Enables the AI fault-classification feature (optional) | *(unset — feature disabled)* |
+| `RATE_LIMIT_ENABLED` | Set `false` to switch off all rate limits | `true` |
 | `ADMIN_USERNAME` | Platform admin account to create on startup (if that account already exists, it is given the admin role and its password is left alone) | *(unset — no admin)* |
 | `ADMIN_PASSWORD` | Password for a new admin account, at least 10 characters. You can remove it after the first successful start | *(unset)* |
 | `ADMIN_EMAIL` | Email for a new admin account (optional) | `<username>@admin.roadfix.invalid` |

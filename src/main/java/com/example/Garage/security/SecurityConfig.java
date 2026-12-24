@@ -21,6 +21,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private final JwtFilter jwtFilter;
+    private final com.example.Garage.ratelimit.RateLimitFilter rateLimitFilter;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -47,6 +48,8 @@ public class SecurityConfig {
                 });
 
         http.addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
+        // after the JWT is read, so signed-in callers are limited per account rather than per IP
+        http.addFilterAfter(rateLimitFilter, JwtFilter.class);
 
         // for H2 console
         http.headers().frameOptions().disable();

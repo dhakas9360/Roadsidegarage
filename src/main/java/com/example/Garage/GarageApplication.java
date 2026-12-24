@@ -6,6 +6,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
 @EnableScheduling
+@org.springframework.boot.context.properties.ConfigurationPropertiesScan
 public class GarageApplication {
 
 	public static void main(String[] args) {
