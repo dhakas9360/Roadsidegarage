@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+// UPDATE only the columns that changed, so concurrent writers of different fields (e.g. GPS vs. job counter) can't undo each other
+@org.hibernate.annotations.DynamicUpdate
 @Entity
 @Table(name = "garage_members")
 @Data
