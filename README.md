@@ -47,7 +47,7 @@ The backend is a single Spring Boot service exposing a JSON REST API; the fronte
 - Spring Security + JJWT (stateless JWT auth)
 - Bean Validation (`spring-boot-starter-validation`)
 - PostgreSQL driver (production) / H2 (local dev, in-memory)
-- OpenAI API via Spring's `RestClient` (optional AI fault classification)
+- An OpenAI-style chat API via Spring's `RestClient` (optional AI fault suggestions; Groq by default)
 - Lombok
 
 **Frontend**
@@ -150,7 +150,7 @@ The static frontend (`src/main/resources/static/js/`) is a small SPA with no bun
 - Notifications: unread badge, list, mark read/all read — pushed live over Server-Sent Events
 
 ### 🚗 Customer
-- Describe an issue in free text + **AI-suggested fault type** (OpenAI, optional)
+- Describe an issue in free text + **AI-suggested fault type** (optional, Groq by default)
 - Icon-based fault-type and vehicle pickers
 - Location via GPS or typed address (geocoded client-side via OpenStreetMap Nominatim), remembers last location
 - Live "N garages within X km" badge before searching
@@ -293,10 +293,12 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 |---|---|---|
 | GET | `/api/stream` | Server-Sent Events for the logged-in user: `booking` (a booking changed), `notification`, `location` (technician moved, with distance/ETA). The SPA reads it with `fetch()` so the JWT stays in the `Authorization` header. |
 
-### AI — `/api/ai` *(Customer, optional — requires `OPENAI_API_KEY`)*
+### AI — `/api/ai` *(Customer, optional — requires `AI_API_KEY`)*
 | Method | Path | Description |
 |---|---|---|
 | POST | `/api/ai/classify-fault` | Free-text description → suggested fault type + urgency + explanation |
+
+Only the description (up to 500 characters) goes to the AI provider, never the customer's account name, phone or location (unless they type it into the description). If the provider is off, slow, over its quota or answers nonsense, the endpoint returns 503 with a short message and the customer picks the problem from the list. `AiSuggestionTest` checks this against a fake provider, so tests need no key.
 
 ---
 
@@ -510,7 +512,10 @@ None are required for local dev — all fall back to safe defaults for H2. For p
 | `SPRING_DATASOURCE_DRIVER` | JDBC driver class, e.g. `org.postgresql.Driver` | `org.h2.Driver` |
 | `H2_CONSOLE_ENABLED` | Set `false` in production | `true` |
 | `MAX_ACTIVE_JOBS_PER_TECHNICIAN` | Concurrent jobs a technician can hold before new bookings queue | `3` |
-| `OPENAI_API_KEY` | Enables the AI fault-classification feature (optional) | *(unset — feature disabled)* |
+| `AI_API_KEY` | Switches on AI fault suggestions (optional). For Groq, create one at console.groq.com | *(unset — feature off)* |
+| `AI_BASE_URL` | The provider's OpenAI-style address. For OpenAI: `https://api.openai.com/v1` | `https://api.groq.com/openai/v1` |
+| `AI_MODEL` | Must support strict JSON-schema answers. For OpenAI: `gpt-4o-mini` | `openai/gpt-oss-120b` |
+| `AI_TIMEOUT_SECONDS` | How long to wait before giving up | `10` |
 | `RATE_LIMIT_ENABLED` | Set `false` to switch off all rate limits | `true` |
 | `ADMIN_USERNAME` | Platform admin account to create on startup (if that account already exists, it is given the admin role and its password is left alone) | *(unset — no admin)* |
 | `ADMIN_PASSWORD` | Password for a new admin account, at least 10 characters. You can remove it after the first successful start | *(unset)* |
@@ -531,7 +536,7 @@ The included `Dockerfile` is a multi-stage build (Maven build stage → slim JRE
 
 ## Known limitations
 
-- **Fully synchronous backend** — no `@Async`, scheduled jobs, or message queues. Booking placement, technician assignment, and notification writes all happen inline in one request. The OpenAI call is a blocking HTTP request, so a slow AI response holds a server thread.
+- **Fully synchronous backend** — no `@Async`, scheduled jobs, or message queues. Booking placement, technician assignment, and notification writes all happen inline in one request. The AI call is a blocking HTTP request, so a slow answer holds a server thread for up to `AI_TIMEOUT_SECONDS`.
 - **Single-instance live updates** — the SSE connections are held in server memory, so running more than one app instance would need a shared message bus (e.g. Redis pub/sub) to fan events out.
 - **ETA is an estimate** — straight-line distance × 1.3 at ~25 km/h, not a routing engine.
 - **One admin level** — every admin can do everything in the panel; there are no finer-grained admin permissions or audit log of admin actions yet.

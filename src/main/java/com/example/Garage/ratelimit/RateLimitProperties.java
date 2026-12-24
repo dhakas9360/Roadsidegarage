@@ -16,7 +16,7 @@ public record RateLimitProperties(
         @DefaultValue Rule loginIp,
         /** new accounts per IP address */
         @DefaultValue Rule register,
-        /** AI fault suggestions per user (each one is a paid OpenAI call) */
+        /** AI fault suggestions per user (each one uses up AI provider quota) */
         @DefaultValue Rule ai,
         /** bookings placed per user */
         @DefaultValue Rule booking,

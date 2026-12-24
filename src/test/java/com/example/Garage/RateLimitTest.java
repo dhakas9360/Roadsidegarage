@@ -146,7 +146,7 @@ class RateLimitTest {
         assertLimited(call(post("/api/bookings/place"), newIp(), a, booking), "placing bookings too quickly");
         assertThat(call(post("/api/bookings/place"), newIp(), b, booking).getStatus()).isNotEqualTo(429);
 
-        // an empty description is rejected before any OpenAI call, but still counts
+        // an empty description is rejected before any AI call, but still counts
         Map<String, Object> ai = Map.of("description", "");
         for (int i = 0; i < 2; i++) assertThat(call(post("/api/ai/classify-fault"), newIp(), a, ai).getStatus()).isNotEqualTo(429);
         assertLimited(call(post("/api/ai/classify-fault"), newIp(), a, ai), "AI suggestion");

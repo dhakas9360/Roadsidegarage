@@ -3,41 +3,53 @@ package com.example.Garage.service;
 import com.example.Garage.Dto.FaultClassifyResponse;
 import com.example.Garage.Model.FaultType;
 import com.example.Garage.Repository.FaultTypeRepo;
+import com.example.Garage.exception.AiUnavailableException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 /**
  * Classifies a customer's free-text fault description into one of the garage's configured
- * FaultType rows, using the OpenAI chat completions API with a JSON schema response format
- * so the model can only pick from the fault types that actually exist.
+ * FaultType rows, using an OpenAI-style chat completions API (see AiProperties) with a strict JSON
+ * schema response format so the model can only pick from the fault types that actually exist.
+ *
+ * It is an optional helper: whatever goes wrong here, the customer gets a short message and picks
+ * the fault from the list instead. Only the description is sent, never the customer's account details.
  */
 @Service
-@RequiredArgsConstructor
+@Slf4j
 public class FaultClassificationService {
 
     private static final List<String> URGENCY_LEVELS = List.of("LOW", "MEDIUM", "HIGH", "EMERGENCY");
-    private static final String OPENAI_URL = "https://api.openai.com/v1/chat/completions";
+    private static final String PICK_YOURSELF = " Please pick the problem from the list.";
 
     private final FaultTypeRepo faultTypeRepo;
+    private final AiProperties ai;
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final RestClient restClient = RestClient.create();
+    private final RestClient restClient;
 
-    @Value("${openai.api-key}")
-    private String apiKey;
-
-    @Value("${openai.model}")
-    private String model;
+    public FaultClassificationService(FaultTypeRepo faultTypeRepo, AiProperties ai) {
+        this.faultTypeRepo = faultTypeRepo;
+        this.ai = ai;
+        Duration timeout = Duration.ofSeconds(ai.timeoutSeconds());
+        JdkClientHttpRequestFactory http = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(timeout).build());
+        http.setReadTimeout(timeout);
+        this.restClient = RestClient.builder().requestFactory(http).build();
+    }
 
     public FaultClassifyResponse classify(String description) {
-        if (apiKey == null || apiKey.isBlank()) {
-            throw new IllegalStateException("AI fault classification is not configured (missing OPENAI_API_KEY).");
+        if (!ai.configured()) {
+            throw new AiUnavailableException("AI suggestions aren't switched on." + PICK_YOURSELF);
         }
 
         List<FaultType> faultTypes = faultTypeRepo.findAll();
@@ -45,13 +57,56 @@ public class FaultClassificationService {
             throw new IllegalStateException("No fault types are configured yet.");
         }
 
+        String rawResponse = ask(requestBody(description, faultTypes));
+
+        try {
+            JsonNode root = objectMapper.readTree(rawResponse);
+            JsonNode answer = objectMapper.readTree(root.path("choices").path(0).path("message").path("content").asText());
+            String name = answer.path("faultType").asText();
+            String urgency = answer.path("urgency").asText();
+            FaultType matched = faultTypes.stream().filter(f -> f.getName().equals(name)).findFirst().orElse(null);
+            if (matched != null && URGENCY_LEVELS.contains(urgency)) {
+                return new FaultClassifyResponse(matched.getId(), matched.getName(), urgency, answer.path("explanation").asText());
+            }
+            log.warn("AI answer doesn't match the schema (model {}): faultType='{}', urgency='{}'", ai.model(), name, urgency);
+        } catch (Exception e) {
+            log.warn("AI answer isn't readable (model {}): {}", ai.model(), e.toString());
+        }
+        throw new AiUnavailableException("The AI couldn't work this one out." + PICK_YOURSELF);
+    }
+
+    private String ask(Map<String, Object> requestBody) {
+        try {
+            return restClient.post()
+                    .uri(ai.baseUrl() + "/chat/completions")
+                    .header("Authorization", "Bearer " + ai.apiKey().trim())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(requestBody)
+                    .retrieve()
+                    .body(String.class);
+        } catch (RestClientResponseException e) {
+            int status = e.getStatusCode().value();
+            if (status == 429) {
+                log.warn("AI provider quota reached at {} (model {})", ai.baseUrl(), ai.model());
+                throw new AiUnavailableException("AI suggestions are busy right now." + PICK_YOURSELF);
+            }
+            // 401 = wrong key, 400/404 = wrong model or address: an owner has to fix the AI_* settings
+            log.error("AI provider {} answered {} for model {}{}", ai.baseUrl(), status, ai.model(),
+                    status == 401 ? ": check AI_API_KEY" : status == 400 || status == 404 ? ": check AI_MODEL and AI_BASE_URL" : "");
+        } catch (Exception e) {
+            log.warn("AI provider {} didn't answer within {} s: {}", ai.baseUrl(), ai.timeoutSeconds(), e.toString());
+        }
+        throw new AiUnavailableException("AI suggestions aren't available right now." + PICK_YOURSELF);
+    }
+
+    private Map<String, Object> requestBody(String description, List<FaultType> faultTypes) {
         String faultList = faultTypes.stream()
                 .map(f -> "- " + f.getName() + ": " + f.getDescription())
                 .reduce((a, b) -> a + "\n" + b)
                 .orElse("");
 
-        Map<String, Object> requestBody = Map.of(
-                "model", model,
+        return Map.of(
+                "model", ai.model(),
                 "messages", List.of(
                         Map.of("role", "system", "content",
                                 "You are a vehicle fault triage assistant for a roadside garage booking app. " +
@@ -81,37 +136,5 @@ public class FaultClassificationService {
                         )
                 )
         );
-
-        String rawResponse;
-        try {
-            rawResponse = restClient.post()
-                    .uri(OPENAI_URL)
-                    .header("Authorization", "Bearer " + apiKey)
-                    .header("Content-Type", "application/json")
-                    .body(requestBody)
-                    .retrieve()
-                    .body(String.class);
-        } catch (Exception e) {
-            throw new IllegalStateException("Could not reach the AI service: " + e.getMessage(), e);
-        }
-
-        try {
-            JsonNode root = objectMapper.readTree(rawResponse);
-            String content = root.path("choices").get(0).path("message").path("content").asText();
-            JsonNode classification = objectMapper.readTree(content);
-
-            String faultTypeName = classification.path("faultType").asText();
-            String urgency = classification.path("urgency").asText();
-            String explanation = classification.path("explanation").asText();
-
-            FaultType matched = faultTypeRepo.findByName(faultTypeName)
-                    .orElseThrow(() -> new IllegalStateException("AI suggested an unknown fault type: " + faultTypeName));
-
-            return new FaultClassifyResponse(matched.getId(), matched.getName(), urgency, explanation);
-        } catch (IllegalStateException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IllegalStateException("Could not interpret the AI response: " + e.getMessage(), e);
-        }
     }
 }
