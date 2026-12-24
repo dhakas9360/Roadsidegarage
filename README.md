@@ -94,6 +94,19 @@ flowchart LR
 - **DTOs** — every request/response body has a dedicated DTO class; entities are never bound directly to incoming JSON.
 - **Security** — a custom `JwtFilter` runs once per request ahead of Spring Security's chain, extracts and validates the JWT, and populates the `SecurityContext`. Authorization is enforced with `@PreAuthorize("hasAuthority('ROLE_...')")` on individual endpoints (method-level security), not just URL patterns. Sessions are stateless (`SessionCreationPolicy.STATELESS`) — no server-side session state, matching the JWT model.
 
+### Simultaneous requests (locking)
+
+Several booking rules are "check, then write": the garage's daily limit, one active booking per vehicle, the technician job cap, a booking's status, and the rating averages. If two requests run those steps at the same moment, both checks pass before either write lands. A garage could be overbooked, a double tap could create two bookings, a technician could get too many jobs, a job could be both cancelled and completed, and ratings could overwrite each other.
+
+`GarageLocks` prevents this with database row locks (`SELECT ... FOR UPDATE`):
+- Every operation that changes a garage's bookings or technicians **locks that garage's row first**: placing, auto-dispatch, (re)assigning, cancelling, depart / arrive / complete, rating, and going online or offline. A second request for the same garage waits until the first commits, then sees its result. Different garages never wait for each other.
+- Placing a booking also **locks the vehicle**, so repeated taps, even at two garages, give one booking.
+- The loser gets a normal answer (409 "Slot unavailable", "already has an active booking", "Cannot cancel a booking that is COMPLETED", ...), never a corrupted counter.
+- `@DynamicUpdate` on `Booking`, `Garage` and `GarageMember` makes Hibernate write only the changed columns, so a technician's frequent GPS update can't overwrite their job counter. `spring.jpa.open-in-view=false` makes each transaction read rows fresh after taking its lock.
+- **When adding a new operation:** take the lock first, before reading what you're about to check. Lock at most one garage per transaction, and a vehicle only after its garage, so locks can't deadlock.
+
+`ConcurrentBookingTest` fires these scenarios from parallel threads at the real app on a real PostgreSQL and checks the database afterwards: daily limit, double-tap, job cap, cancel vs. complete, duplicate and simultaneous ratings, and that every technician's job counter matches their open bookings.
+
 ### Frontend architecture
 
 The static frontend (`src/main/resources/static/js/`) is a small SPA with no bundler:
@@ -502,5 +515,5 @@ The included `Dockerfile` is a multi-stage build (Maven build stage → slim JRE
 - **Single-instance live updates** — the SSE connections are held in server memory, so running more than one app instance would need a shared message bus (e.g. Redis pub/sub) to fan events out.
 - **ETA is an estimate** — straight-line distance × 1.3 at ~25 km/h, not a routing engine.
 - **One admin level** — every admin can do everything in the panel; there are no finer-grained admin permissions or audit log of admin actions yet.
-- Automated tests (`./mvnw test`): `EndToEndFlowTest`, `LiveTrackingFlowTest` and `AdminPanelFlowTest` drive the full HTTP API (security, validation, services, H2) across customer, owner, technician and admin flows. `PostgresMigrationTest` runs the Flyway migrations on a real embedded PostgreSQL (no Docker needed), both on an empty database and on a pre-Flyway database full of data.
+- Automated tests (`./mvnw test`): `EndToEndFlowTest`, `LiveTrackingFlowTest` and `AdminPanelFlowTest` drive the full HTTP API (security, validation, services, H2) across customer, owner, technician and admin flows. `PostgresMigrationTest` runs the Flyway migrations on a real embedded PostgreSQL (no Docker needed), both on an empty database and on a pre-Flyway database full of data. `ConcurrentBookingTest` checks that simultaneous requests (overbooking, double taps, job cap, cancel vs. complete, ratings) leave the data correct.
 - Demo data for a running local instance: `bash scripts/seed-dev-data.sh` (local dev accounts `owner1` / `tech1` / `cust1`). `run-dev.cmd` also creates a local admin, `admin` / `devpass1234`, but only when no `SPRING_DATASOURCE_URL` is set (in-memory H2).

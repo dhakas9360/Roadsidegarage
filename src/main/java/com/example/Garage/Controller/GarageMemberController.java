@@ -135,15 +135,8 @@ public class GarageMemberController {
     @PatchMapping("/me/availability")
     @PreAuthorize("hasAuthority('ROLE_GARAGE_MEMBER')")
     public ResponseEntity<?> setAvailability(@RequestParam boolean available) {
-        GarageMember member = garageMemberRepo.findByUserId(currentUserService.getCurrentUserId())
-                .orElseThrow(() -> new ResourceNotFoundException("No technician profile found for this account"));
-        member.setAvailable(available);
-        GarageMember saved = garageMemberRepo.save(member);
-        if (available) {
-            // coming back online -> pick up bookings that queued while nobody was available
-            bookingService.dispatchWaitingBookings(saved.getGarage().getId());
-            saved = reload(saved);
-        }
-        return ResponseEntity.ok(saved);
+        // done inside one locked transaction: coming back online also picks up bookings that queued meanwhile
+        GarageMember saved = bookingService.setTechnicianAvailability(currentUserService.getCurrentUserId(), available);
+        return ResponseEntity.ok(reload(saved));
     }
 }

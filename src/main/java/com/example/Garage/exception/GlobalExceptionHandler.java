@@ -1,6 +1,8 @@
 package com.example.Garage.exception;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -63,6 +65,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(GarageFullException.class)
     public ResponseEntity<?> handleGarageFull(GarageFullException ex) {
         return error(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    /** Waited too long for another request on the same garage to finish (only under very heavy load). */
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<?> handleLockTimeout(PessimisticLockingFailureException ex) {
+        log.warn("Lock wait failed: {}", ex.getMessage());
+        return error(HttpStatus.CONFLICT, "Lots of requests for this garage right now. Please try again in a moment.");
+    }
+
+    /** Two identical requests at once tripped a unique rule in the database (e.g. joining a garage twice). */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<?> handleDuplicate(DataIntegrityViolationException ex) {
+        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+        return error(HttpStatus.CONFLICT, "That was already done (another request got there first). Please refresh.");
     }
 
     /** Malformed JSON, unparseable dates/numbers, missing or mistyped query params -> 400, not 500. */

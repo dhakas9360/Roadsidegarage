@@ -8,6 +8,8 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+// UPDATE only the columns that changed, so concurrent writers of different fields (e.g. GPS vs. job counter) can't undo each other
+@org.hibernate.annotations.DynamicUpdate
 @Entity
 @Table(name = "bookings")
 @EntityListeners(com.example.Garage.service.BookingChangeListener.class)

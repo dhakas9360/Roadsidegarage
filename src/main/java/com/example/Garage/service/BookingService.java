@@ -39,9 +39,15 @@ public class BookingService {
     private final AssignmentService assignmentService;
     private final GarageMemberRepo garageMemberRepo;
     private final NotificationService notificationService;
+    private final GarageLocks locks;
 
     public Booking placeBooking(Long garageId, Long faultTypeId, Long vehicleId, LocalDate date, Long currentUserId,
                                  String serviceAddress, Double serviceLatitude, Double serviceLongitude) {
+        // Simultaneous bookings take turns: per garage (daily limit, technician job cap) and per vehicle
+        // (one active booking, even when "Book" is tapped repeatedly or at two garages at once).
+        locks.lockGarage(garageId);
+        locks.lockVehicle(vehicleId);
+
         Garage garage = garageRepo.findById(garageId)
                 .orElseThrow(() -> new ResourceNotFoundException("Garage not found"));
         if (garage.isSuspended()) {
@@ -110,6 +116,7 @@ public class BookingService {
     }
 
     public Booking cancelBooking(Long bookingId, Long currentUserId) {
+        locks.lockGarageOfBooking(bookingId); // a cancel racing "complete" or a dispatch: one goes first
         Booking booking = bookingRepo.findById(bookingId)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
 
@@ -124,6 +131,7 @@ public class BookingService {
 
     /** A platform admin stepping in (stuck or problem booking): everyone involved is told. */
     public Booking cancelByAdmin(Long bookingId) {
+        locks.lockGarageOfBooking(bookingId);
         Booking booking = bookingRepo.findById(bookingId)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
         return cancel(booking, CancelledBy.ADMIN);
@@ -178,6 +186,7 @@ public class BookingService {
      */
     @Transactional
     public List<Booking> dispatchWaitingBookings(Long garageId) {
+        locks.lockGarage(garageId); // no-op if this transaction already holds it
         List<Booking> dispatched = new ArrayList<>();
         for (Booking waiting : bookingRepo.findByGarage_IdAndStatusOrderByCreatedAtAsc(garageId, BookingStatus.UNASSIGNED)) {
             GarageMember technician = assignmentService.assignTechnician(waiting);
@@ -212,6 +221,7 @@ public class BookingService {
     }
 
     private Booking loadOwnedUnassignedBooking(Long bookingId, Long currentOwnerId) {
+        locks.lockGarageOfBooking(bookingId); // reassign / manual assign vs. auto-dispatch of the same booking
         Booking booking = bookingRepo.findById(bookingId)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
         if (booking.getGarage().getOwnerUserId() == null || !booking.getGarage().getOwnerUserId().equals(currentOwnerId)) {
@@ -221,6 +231,21 @@ public class BookingService {
             throw new InvalidStateTransitionException("Only an UNASSIGNED booking can be (re)assigned (current status: " + booking.getStatus() + ")");
         }
         return booking;
+    }
+
+    /**
+     * A technician goes online/offline (themselves, or taken offline when an admin disables them).
+     * Done under the garage lock so it can't overwrite a job counter that changed meanwhile, and
+     * coming online immediately picks up bookings waiting in the queue.
+     */
+    public GarageMember setTechnicianAvailability(Long technicianUserId, boolean available) {
+        locks.lockGarageOfTechnician(technicianUserId);
+        GarageMember member = garageMemberRepo.findByUserId(technicianUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("No technician profile found for this account"));
+        member.setAvailable(available);
+        GarageMember saved = garageMemberRepo.save(member);
+        if (available) dispatchWaitingBookings(saved.getGarage().getId());
+        return saved;
     }
 
     private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();

@@ -116,9 +116,8 @@ public class AdminService {
             // end their open live connection now; their next request gets a 401 and they're signed out
             liveUpdateService.disconnectUser(userId);
             if (member != null && member.isAvailable()) {
-                // a blocked technician must not be handed new jobs by auto-dispatch
-                member.setAvailable(false);
-                garageMemberRepo.save(member);
+                // a blocked technician must not be handed new jobs by auto-dispatch (locked like any availability change)
+                member = bookingService.setTechnicianAvailability(userId, false);
             }
         }
         return toUserResponse(user, garageRepo.findByOwnerUserId(userId), member);

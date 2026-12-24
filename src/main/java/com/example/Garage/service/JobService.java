@@ -44,6 +44,7 @@ public class JobService {
     private final NotificationService notificationService;
     private final BookingService bookingService;
     private final LiveUpdateService liveUpdateService;
+    private final GarageLocks locks;
 
     public GarageMember getTechnicianForUser(Long userId) {
         return garageMemberRepo.findByUserId(userId)
@@ -65,6 +66,7 @@ public class JobService {
 
     /** ASSIGNED -> EN_ROUTE: the technician has set off; the customer can now follow them live. */
     public Booking departJob(Long bookingId, Long technicianUserId) {
+        locks.lockGarageOfTechnician(technicianUserId);
         GarageMember technician = getTechnicianForUser(technicianUserId);
         Booking booking = loadAssignedBooking(bookingId, technician);
 
@@ -84,6 +86,7 @@ public class JobService {
 
     /** ASSIGNED or EN_ROUTE -> IN_PROGRESS: the technician has arrived and started work. */
     public Booking acceptJob(Long bookingId, Long technicianUserId) {
+        locks.lockGarageOfTechnician(technicianUserId);
         GarageMember technician = getTechnicianForUser(technicianUserId);
         Booking booking = loadAssignedBooking(bookingId, technician);
 
@@ -111,6 +114,8 @@ public class JobService {
      */
     @Transactional(noRollbackFor = BadRequestException.class)
     public Booking completeJob(Long bookingId, Long technicianUserId, String code) {
+        // completing races a customer cancel and auto-dispatch to this technician: take turns per garage
+        locks.lockGarageOfTechnician(technicianUserId);
         GarageMember technician = getTechnicianForUser(technicianUserId);
         Booking booking = loadAssignedBooking(bookingId, technician);
 
@@ -228,6 +233,8 @@ public class JobService {
     }
 
     public Booking rateBooking(Long bookingId, Long currentUserId, int rating, String comment) {
+        // duplicate submissions are rated once; ratings at the same garage update its average one at a time
+        locks.lockGarageOfBooking(bookingId);
         Booking booking = bookingRepo.findById(bookingId)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
 
