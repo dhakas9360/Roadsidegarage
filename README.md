@@ -540,7 +540,7 @@ None are required for local dev — all fall back to safe defaults for H2. For p
 
 The included `Dockerfile` is a multi-stage build (Maven build stage → slim JRE runtime) and works on any container host. Currently deployed on **Render**:
 
-1. Web service builds from the `Dockerfile`.
+1. Web service builds from the `Dockerfile`. Libraries come from Google's copy of Maven Central (`.mvn/docker-settings.xml`), because Central refuses hosting providers' shared addresses with `429 Too Many Requests` when they download too much.
 2. A managed Render **PostgreSQL** instance provides persistence (see env vars above).
 3. Free-tier caveats: the web service spins down after inactivity (first request after idle takes ~50s+ to wake), and Render's free Postgres tier is time-limited (it expires after about 30 days). A free **Neon** Postgres doesn't expire; use the direct (non-pooled) connection with `jdbc:postgresql://<host>/<db>?sslmode=require`.
 4. On every start Flyway brings the database up to date before the app serves requests; the logs show `Migrating schema ... to version ...` or `Schema ... is up to date`. If a migration or the schema check fails, the new deploy fails to start and Render keeps the previous version running.

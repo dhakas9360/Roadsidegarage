@@ -1,0 +1,11 @@
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+  <!-- Used only by the Dockerfile. Maven Central answers 429 Too Many Requests when a hosting provider's
+       shared address downloads too much, which fails the deploy. Google hosts a copy of Maven Central. -->
+  <mirrors>
+    <mirror>
+      <id>google-maven-central</id>
+      <mirrorOf>central</mirrorOf>
+      <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+    </mirror>
+  </mirrors>
+</settings>
