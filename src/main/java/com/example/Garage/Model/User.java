@@ -41,6 +41,7 @@ public class User {
     private LocalDateTime lastLoginAt;
 
     @ManyToMany(fetch = FetchType.EAGER)
+    @org.hibernate.annotations.BatchSize(size = 100) // lists of users: one extra query per 100, not one each
     @JoinTable(name = "user_roles",
             joinColumns = @JoinColumn(name = "user_id"),
             inverseJoinColumns = @JoinColumn(name = "role_id"))

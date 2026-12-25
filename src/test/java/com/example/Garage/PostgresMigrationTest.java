@@ -23,9 +23,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Runs the Flyway migrations on a real PostgreSQL (an embedded server started by the test; no Docker)
  * in the two situations that matter:
- *  - a brand-new database (new environment): V1 + V2 run, Hibernate validates, the app works;
+ *  - a brand-new database (new environment): all migrations run, Hibernate validates, the app works;
  *  - the live database as it was before Flyway (tables made by Hibernate, data in them, no Flyway
- *    history): it is baselined at version 1, only V2 runs, and existing accounts and bookings survive.
+ *    history): it is baselined at version 1, only V2 onwards run, and existing accounts and bookings survive.
  */
 class PostgresMigrationTest {
 
@@ -62,7 +62,7 @@ class PostgresMigrationTest {
             JdbcTemplate jdbc = new JdbcTemplate(pg.getPostgresDatabase());
 
             try (ConfigurableApplicationContext app = startApp(pg)) {
-                assertThat(history(jdbc)).extracting(r -> r.get("version")).containsExactly("1", "2");
+                assertThat(history(jdbc)).extracting(r -> r.get("version")).containsExactly("1", "2", "3");
                 assertThat(history(jdbc)).allMatch(r -> Boolean.TRUE.equals(r.get("success")));
 
                 assertThat(post(app, "/auth/register", "{\"username\":\"pgfresh\",\"email\":\"pgfresh@test.dev\","
@@ -74,7 +74,7 @@ class PostgresMigrationTest {
 
             // a restart (every deploy) applies nothing new
             try (ConfigurableApplicationContext app = startApp(pg)) {
-                assertThat(history(jdbc)).hasSize(2);
+                assertThat(history(jdbc)).hasSize(3);
             }
         }
     }
@@ -104,7 +104,7 @@ class PostgresMigrationTest {
 
             try (ConfigurableApplicationContext app = startApp(pg)) {
                 List<Map<String, Object>> history = history(jdbc);
-                assertThat(history).extracting(r -> r.get("version")).containsExactly("1", "2");
+                assertThat(history).extracting(r -> r.get("version")).containsExactly("1", "2", "3");
                 assertThat(history.get(0).get("type")).isEqualTo("BASELINE");
                 assertThat(history.get(1).get("type")).isEqualTo("SQL");
                 assertThat(history.get(1).get("success")).isEqualTo(true);

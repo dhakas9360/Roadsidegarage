@@ -10,6 +10,8 @@ import { api } from "../../../api.js";
 import { ACTIVE_STATUSES, TRACKABLE_STATUSES, humanize, money, friendlyDate, poll } from "../../../lib/format.js";
 import { useLive } from "../../../live.js";
 import TrackingMap from "../../../components/TrackingMap.js";
+import usePages from "../../../lib/usePages.js";
+import LoadMore from "../../../components/LoadMore.js";
 
 const FILTERS = [
   { key: "active", label: "Active" },
@@ -26,28 +28,28 @@ const MATCH = {
 };
 
 export default function BookingsTab({ garageId, onChange }) {
-  const [bookings, setBookings] = useState([]);
+  const pages = usePages(`/api/bookings/garage/${garageId}`, { isPaged: (b) => !ACTIVE_STATUSES.has(b.status) });
+  const { items: bookings, error, setError } = pages;
+  const [summary, setSummary] = useState(null); // totals over all bookings, not just the ones loaded
   const [technicians, setTechnicians] = useState([]);
   const [picked, setPicked] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [mapFor, setMapFor] = useState(null); // booking id whose live map is open
   const [chosenFilter, setFilter] = useState(null);
 
-  const load = () =>
-    Promise.all([api.get(`/api/bookings/garage/${garageId}`), api.get(`/api/garage-members/garage/${garageId}`)])
-      .then(([b, t]) => {
-        setBookings(b.sort((a, c) => c.id - a.id));
+  const loadExtras = () =>
+    Promise.all([api.get(`/api/bookings/garage/${garageId}/summary`), api.get(`/api/garage-members/garage/${garageId}`)])
+      .then(([s, t]) => {
+        setSummary(s);
         setTechnicians(t);
       })
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
+      .catch((err) => setError(err.message));
+  const load = () => Promise.all([pages.reload(), loadExtras()]);
 
   useEffect(() => {
-    load();
-    return poll(load, 60000);
+    loadExtras();
+    return poll(() => load(), 60000);
   }, [garageId]);
   useLive(["booking"], (data, type) => {
     if (type === "reconnected" || String(data?.garageId) === String(garageId)) load();
@@ -81,9 +83,11 @@ export default function BookingsTab({ garageId, onChange }) {
     return run(id, () => api.patch(`/api/bookings/${id}/assign?technicianId=${picked[id]}`));
   };
 
-  if (loading) return html`<${SkeletonList} count=${2} />`;
+  if (pages.loading || (!summary && !error)) return html`<${SkeletonList} count=${2} />`;
 
-  const counts = Object.fromEntries(FILTERS.map((f) => [f.key, bookings.filter(MATCH[f.key]).length]));
+  const counts = summary
+    ? { active: summary.active, waiting: summary.waiting, done: summary.total - summary.active, all: summary.total }
+    : Object.fromEntries(FILTERS.map((f) => [f.key, bookings.filter(MATCH[f.key]).length]));
   // open on what needs attention: waiting > active > everything
   const filter = chosenFilter ?? (counts.waiting ? "waiting" : counts.active ? "active" : "all");
   const visible = bookings.filter(MATCH[filter]);
@@ -162,5 +166,6 @@ export default function BookingsTab({ garageId, onChange }) {
         </article>
       `
     )}
+    ${(filter === "done" || filter === "all") && html`<${LoadMore} pages=${pages} />`}
   `;
 }

@@ -1,6 +1,8 @@
 package com.example.Garage.Controller;
 
 import com.example.Garage.Dto.BookingRequest;
+import com.example.Garage.Dto.BookingSummary;
+import com.example.Garage.Dto.PageOf;
 import com.example.Garage.Dto.RateBookingRequest;
 import com.example.Garage.Dto.TrackingResponse;
 import com.example.Garage.Model.Booking;
@@ -33,6 +35,7 @@ public class BookingController {
     private final GarageRepo garageRepo;
     private final CurrentUserService currentUserService;
     private final BookingContactEnricher contactEnricher;
+    private final com.example.Garage.service.BookingListService bookingLists;
 
     @PostMapping("/place")
     @PreAuthorize("hasAuthority('ROLE_USER')")
@@ -44,12 +47,20 @@ public class BookingController {
         return ResponseEntity.ok(revealCode(contactEnricher.enrich(booking)));
     }
 
+    /** All active bookings plus the newest finished ones; ?before=<id> continues through the finished ones. */
     @GetMapping("/my")
     @PreAuthorize("hasAuthority('ROLE_USER')")
-    public ResponseEntity<List<Booking>> myBookings() {
-        List<Booking> bookings = contactEnricher.enrich(bookingRepo.findByUserId(currentUserService.getCurrentUserId()));
-        bookings.forEach(this::revealCode);
-        return ResponseEntity.ok(bookings);
+    public ResponseEntity<List<Booking>> myBookings(@RequestParam(required = false) Long before,
+                                                    @RequestParam(required = false) Integer size) {
+        PageOf<Booking> page = bookingLists.ofCustomer(currentUserService.getCurrentUserId(), before, size);
+        page.items().forEach(this::revealCode);
+        return page.toResponse();
+    }
+
+    @GetMapping("/my/summary")
+    @PreAuthorize("hasAuthority('ROLE_USER')")
+    public BookingSummary mySummary() {
+        return BookingSummary.of(bookingRepo.summaryOfCustomer(currentUserService.getCurrentUserId()), null);
     }
 
     /** Live position of the assigned technician + ETA, for the booking's customer or garage owner. */
@@ -72,14 +83,31 @@ public class BookingController {
     private static final java.util.Set<BookingStatus> CODE_VISIBLE =
             java.util.EnumSet.of(BookingStatus.ASSIGNED, BookingStatus.EN_ROUTE, BookingStatus.IN_PROGRESS);
 
+    /** All active bookings plus the newest finished ones; ?before=<id> continues through the finished ones. */
     @GetMapping("/garage/{garageId}")
     @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER')")
-    public ResponseEntity<List<Booking>> bookingsByGarage(@PathVariable Long garageId) {
+    public ResponseEntity<List<Booking>> bookingsByGarage(@PathVariable Long garageId,
+                                                          @RequestParam(required = false) Long before,
+                                                          @RequestParam(required = false) Integer size) {
+        assertOwnsGarage(garageId);
+        return bookingLists.ofGarage(garageId, before, size).toResponse();
+    }
+
+    /** Totals for the garage page; date is "today" where the owner is. */
+    @GetMapping("/garage/{garageId}/summary")
+    @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER')")
+    public BookingSummary garageSummary(@PathVariable Long garageId, @RequestParam(required = false) java.time.LocalDate date) {
+        assertOwnsGarage(garageId);
+        long today = bookingRepo.countByGarage_IdAndAppointmentDateAndStatusNot(garageId,
+                date != null ? date : java.time.LocalDate.now(), BookingStatus.CANCELLED);
+        return BookingSummary.of(bookingRepo.summaryOfGarage(garageId), today);
+    }
+
+    private void assertOwnsGarage(Long garageId) {
         Garage garage = garageRepo.findById(garageId).orElseThrow(() -> new ResourceNotFoundException("Garage not found"));
         if (!garage.getOwnerUserId().equals(currentUserService.getCurrentUserId())) {
             throw new ForbiddenActionException("You do not own this garage");
         }
-        return ResponseEntity.ok(contactEnricher.enrich(bookingRepo.findByGarage(garage)));
     }
 
     @PatchMapping("/{id}/cancel")

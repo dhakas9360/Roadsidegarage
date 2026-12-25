@@ -10,7 +10,7 @@ import BookingsTab from "./tabs/BookingsTab.js";
 import LeaderboardTab from "./tabs/LeaderboardTab.js";
 import { api } from "../../api.js";
 import { useRoute } from "../../router.js";
-import { ACTIVE_STATUSES, localDate } from "../../lib/format.js";
+import { localDate } from "../../lib/format.js";
 import { useLive } from "../../live.js";
 
 const TABS = [
@@ -32,17 +32,16 @@ export default function GarageDetail() {
   const loadSummary = () =>
     Promise.all([
       api.get("/api/garages/my"),
-      api.get(`/api/bookings/garage/${garageId}`),
+      api.get(`/api/bookings/garage/${garageId}/summary?date=${localDate(0)}`),
       api.get(`/api/garage-members/garage/${garageId}`),
       api.get(`/api/garages/${garageId}/prices`),
     ])
       .then(([garages, bookings, members, prices]) => {
         setGarage(garages.find((g) => String(g.id) === String(garageId)) || null);
-        const today = localDate(0);
         setStats({
-          today: bookings.filter((b) => b.appointmentDate === today && b.status !== "CANCELLED").length,
-          active: bookings.filter((b) => ACTIVE_STATUSES.has(b.status)).length,
-          waiting: bookings.filter((b) => b.status === "UNASSIGNED").length,
+          today: bookings.today,
+          active: bookings.active,
+          waiting: bookings.waiting,
           online: members.filter((m) => m.available).length,
           team: members.length,
           prices: prices.length,

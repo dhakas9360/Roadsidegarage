@@ -3,24 +3,33 @@ import { useState } from "react";
 import html from "../lib/html.js";
 import Button from "../components/Button.js";
 import Icon from "../components/Icon.js";
+import RoadScene from "../components/RoadScene.js";
 import { Alert } from "../components/Layout.js";
 import { api, consumeSessionExpiredFlag } from "../api.js";
 import { useAuth, homePathForRole, primaryRole } from "../auth.js";
 import { navigate, Link } from "../router.js";
 
+/** Front page frame for logging in and signing up: always light, whatever theme the app is set to. */
 export function AuthShell({ title, subtitle, children, footer }) {
   return html`
-    <div className="auth-bg">
-      <div className="auth-card fade-in">
-        <div className="auth-brand">
-          <div className="auth-logo"><${Icon} name="wrench" size=${26} strokeWidth=${2.4} /></div>
-          <h1 className="auth-title">${title}</h1>
-          <p className="auth-sub">${subtitle}</p>
+    <div className="auth light-zone">
+      <section className="auth-hero">
+        <div className="auth-brand"><span className="brand-mark"><${Icon} name="wrench" size=${18} strokeWidth=${2.4} /></span>${APP_NAME}</div>
+        <div className="auth-pitch">
+          <h1><span>Gaadi ruki?</span> <span>Mech lo.</span></h1>
+          <p>Find a garage nearby, see the price first, and watch your mechanic drive to you.</p>
         </div>
-        <div className="card">${children}</div>
-        ${footer}
-        <div className="auth-footer">${APP_NAME} · Created by <a href="mailto:dhakaankit357@gmail.com">Ankit Dhaka</a></div>
-      </div>
+        <${RoadScene} />
+      </section>
+      <section className="auth-panel">
+        <div className="auth-form">
+          <h2 className="auth-title">${title}</h2>
+          <p className="auth-sub">${subtitle}</p>
+          ${children}
+          ${footer}
+          <div className="auth-footer">${APP_NAME} · Created by <a href="mailto:dhakaankit357@gmail.com">Ankit Dhaka</a></div>
+        </div>
+      </section>
     </div>
   `;
 }
@@ -53,7 +62,7 @@ export default function Login() {
   return html`
     <${AuthShell}
       title="Welcome back"
-      subtitle="Flat tyre, dead battery, bad day — let's get you moving."
+      subtitle="Log in to get help or manage your jobs."
       footer=${html`<div className="auth-switch">New to ${APP_NAME}? <${Link} to="/register" className="link-plain">Create an account<//></div>`}
     >
       ${expired && !error && html`<${Alert} tone=${expired.includes("disabled") ? "warning" : "info"}>${expired}<//>`}

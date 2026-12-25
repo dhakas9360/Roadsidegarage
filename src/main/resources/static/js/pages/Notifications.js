@@ -9,6 +9,8 @@ import { useAuth, homePathForRole, primaryRole } from "../auth.js";
 import { navigate } from "../router.js";
 import { timeAgo } from "../lib/format.js";
 import { useLive } from "../live.js";
+import usePages from "../lib/usePages.js";
+import LoadMore from "../components/LoadMore.js";
 
 // lets the top-bar badge update right away instead of on its next refresh
 const announceRead = () => window.dispatchEvent(new CustomEvent("rf:live", { detail: { type: "notifications-read", data: {} } }));
@@ -35,27 +37,26 @@ function bookingPathFor(role) {
 
 export default function Notifications() {
   const { session, role } = useAuth();
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const pages = usePages("/api/notifications", { size: 30 });
+  const { items, loading, error, setError, update: setItems } = pages;
+  const [unreadCount, setUnreadCount] = useState(0); // over all of them, not just the ones loaded
   const [markingAll, setMarkingAll] = useState(false);
 
-  const load = () =>
-    api
-      .get("/api/notifications")
-      .then(setItems)
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
+  const loadUnread = () => api.get("/api/notifications/unread-count").then((r) => setUnreadCount(r.count)).catch(() => {});
 
   useEffect(() => {
-    load();
+    loadUnread();
   }, []);
   // new ones appear at the top as they arrive
-  useLive(["notification"], () => load());
+  useLive(["notification"], () => {
+    pages.reload();
+    loadUnread();
+  });
 
   const open = async (n) => {
     if (!n.read) {
       setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+      setUnreadCount((c) => Math.max(0, c - 1));
       api
         .patch(`/api/notifications/${n.id}/read`)
         .then(announceRead)
@@ -69,6 +70,7 @@ export default function Notifications() {
     try {
       await api.patch("/api/notifications/read-all");
       setItems((prev) => prev.map((n) => ({ ...n, read: true })));
+      setUnreadCount(0);
       announceRead();
     } catch (err) {
       setError(err.message);
@@ -78,7 +80,6 @@ export default function Notifications() {
   };
 
   const back = session ? homePathForRole(primaryRole(session.roles)) : "/login";
-  const unreadCount = items.filter((n) => !n.read).length;
 
   return html`
     <${Layout}
@@ -109,6 +110,7 @@ export default function Notifications() {
           </div>
         `;
       })}
+      <${LoadMore} pages=${pages} />
     <//>
   `;
 }

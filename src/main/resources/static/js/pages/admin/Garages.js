@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import html from "../../lib/html.js";
 import Layout, { Alert } from "../../components/Layout.js";
 import Button, { ConfirmButton } from "../../components/Button.js";
@@ -7,6 +7,9 @@ import { RatingStars } from "../../components/RatingStars.js";
 import { SkeletonList, EmptyState } from "../../components/Spinner.js";
 import { api } from "../../api.js";
 import { useRoute, navigate } from "../../router.js";
+import usePages from "../../lib/usePages.js";
+import useDebounced from "../../lib/useDebounced.js";
+import LoadMore from "../../components/LoadMore.js";
 
 const FILTERS = [
   { key: "", label: "All" },
@@ -20,26 +23,19 @@ const MATCH = {
   suspended: (g) => g.suspended,
   unpriced: (g) => g.pricedServices === 0,
 };
+const SERVER_FILTER = { "": {}, active: { suspended: "false" }, suspended: { suspended: "true" }, unpriced: { unpriced: "true" } };
 
 export default function AdminGarages() {
   const { params } = useRoute();
   const filter = MATCH[params.get("filter")] ? params.get("filter") : "";
-  const [garages, setGarages] = useState(null);
   const [query, setQuery] = useState("");
-  const [error, setError] = useState(null);
+  const search = useDebounced(query.trim());
+  const pages = usePages(`/api/admin/garages?${new URLSearchParams({ ...SERVER_FILTER[filter], ...(search && { q: search }) })}`, { size: 50 });
+  const { items: garages, loading, error, setError, update: setGarages } = pages;
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(null);
 
-  useEffect(() => {
-    api.get("/api/admin/garages").then(setGarages).catch((err) => setError(err.message));
-  }, []);
-
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (garages || [])
-      .filter(MATCH[filter])
-      .filter((g) => !q || [g.name, g.address, g.ownerUsername].some((v) => v && v.toLowerCase().includes(q)));
-  }, [garages, filter, query]);
+  const shown = garages.filter(MATCH[filter]); // one just suspended or reinstated leaves the other list
 
   const setSuspended = async (g, suspended) => {
     setBusy(g.id);
@@ -56,7 +52,7 @@ export default function AdminGarages() {
   };
 
   return html`
-    <${Layout} title="Garages" subtitle=${garages ? `${shown.length} shown` : undefined}>
+    <${Layout} title="Garages" subtitle=${loading ? undefined : `${shown.length}${pages.hasMore ? "+" : ""} shown`}>
       <div className="field field-icon" style=${{ marginBottom: 12 }}>
         <span className="field-icon-glyph"><${Icon} name="search" size=${17} /></span>
         <input aria-label="Search garages" value=${query} onInput=${(e) => setQuery(e.target.value)} placeholder="Search garage, address or owner" />
@@ -69,8 +65,8 @@ export default function AdminGarages() {
 
       <${Alert} onClose=${() => setError(null)}>${error}<//>
       <${Alert} tone="success" onClose=${() => setNotice(null)}>${notice}<//>
-      ${!garages && !error && html`<${SkeletonList} count=${3} />`}
-      ${garages && shown.length === 0 && html`<div className="card"><${EmptyState} icon="garage" title="No garages here" subtitle=${query ? "Try a different search." : "Nothing matches this filter."} /></div>`}
+      ${loading && html`<${SkeletonList} count=${3} />`}
+      ${!loading && !error && shown.length === 0 && html`<div className="card"><${EmptyState} icon="garage" title="No garages here" subtitle=${query ? "Try a different search." : "Nothing matches this filter."} /></div>`}
 
       ${shown.map(
         (g) => html`
@@ -102,6 +98,7 @@ export default function AdminGarages() {
           </div>
         `
       )}
+      <${LoadMore} pages=${pages} />
     <//>
   `;
 }

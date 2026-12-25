@@ -61,7 +61,7 @@ class ApiError extends Error {
   }
 }
 
-async function request(method, path, body) {
+async function request(method, path, body, asPage = false) {
   const session = getSession();
   const headers = { "Content-Type": "application/json" };
   if (session?.token) headers.Authorization = `Bearer ${session.token}`;
@@ -106,11 +106,14 @@ async function request(method, path, body) {
       (res.status >= 500 ? "Server error — please try again in a moment." : "Something went wrong");
     throw new ApiError(message, res.status);
   }
+  if (asPage) return { items: data || [], hasMore: res.headers.get("X-Has-More") === "true" };
   return data;
 }
 
 export const api = {
   get: (path) => request("GET", path),
+  /** a list that comes in pages: { items, hasMore } (see lib/usePages.js) */
+  getPage: (path) => request("GET", path, undefined, true),
   post: (path, body) => request("POST", path, body),
   patch: (path, body) => request("PATCH", path, body),
   put: (path, body) => request("PUT", path, body),

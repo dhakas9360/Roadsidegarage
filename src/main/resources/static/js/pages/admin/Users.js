@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import html from "../../lib/html.js";
 import Layout, { Alert } from "../../components/Layout.js";
 import Button, { ConfirmButton } from "../../components/Button.js";
@@ -8,6 +8,9 @@ import { api } from "../../api.js";
 import { useAuth } from "../../auth.js";
 import { useRoute, navigate } from "../../router.js";
 import { timeAgo } from "../../lib/format.js";
+import usePages from "../../lib/usePages.js";
+import useDebounced from "../../lib/useDebounced.js";
+import LoadMore from "../../components/LoadMore.js";
 
 const ROLES = [
   { key: "", label: "All" },
@@ -24,28 +27,16 @@ export default function AdminUsers() {
   const role = params.get("role") || "";
   const onlyDisabled = params.get("status") === "disabled";
   const [query, setQuery] = useState("");
-  const [users, setUsers] = useState(null);
-  const [error, setError] = useState(null);
+  const search = useDebounced(query.trim());
+  const pages = usePages(
+    `/api/admin/users?${new URLSearchParams({ ...(role && { role }), ...(onlyDisabled && { enabled: "false" }), ...(search && { q: search }) })}`,
+    { size: 50 }
+  );
+  const { items: users, loading, error, setError, update: setUsers } = pages;
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(null);
 
-  const load = () =>
-    api
-      .get(`/api/admin/users${role ? `?role=${encodeURIComponent(role)}` : ""}`)
-      .then(setUsers)
-      .catch((err) => setError(err.message));
-
-  useEffect(() => {
-    setUsers(null);
-    load();
-  }, [role]);
-
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (users || [])
-      .filter((u) => !onlyDisabled || !u.enabled)
-      .filter((u) => !q || [u.username, u.email, u.phone].some((v) => v && v.toLowerCase().includes(q)));
-  }, [users, query, onlyDisabled]);
+  const shown = users.filter((u) => !onlyDisabled || !u.enabled); // one just re-enabled leaves the "Disabled" list
 
   const setEnabled = async (u, enabled) => {
     setBusy(u.id);
@@ -64,7 +55,7 @@ export default function AdminUsers() {
   const setFilter = (key) => navigate(`/admin/users${key ? `?role=${key}` : ""}`);
 
   return html`
-    <${Layout} title="Users" subtitle=${users ? `${shown.length} shown` : undefined}>
+    <${Layout} title="Users" subtitle=${loading ? undefined : `${shown.length}${pages.hasMore ? "+" : ""} shown`}>
       <div className="field field-icon" style=${{ marginBottom: 12 }}>
         <span className="field-icon-glyph"><${Icon} name="search" size=${17} /></span>
         <input aria-label="Search users" value=${query} onInput=${(e) => setQuery(e.target.value)} placeholder="Search name, email or phone" />
@@ -78,8 +69,8 @@ export default function AdminUsers() {
 
       <${Alert} onClose=${() => setError(null)}>${error}<//>
       <${Alert} tone="success" onClose=${() => setNotice(null)}>${notice}<//>
-      ${!users && !error && html`<${SkeletonList} count=${4} />`}
-      ${users && shown.length === 0 && html`<div className="card"><${EmptyState} icon="users" title="No matching accounts" subtitle=${query ? "Try a different search." : "Nothing in this group yet."} /></div>`}
+      ${loading && html`<${SkeletonList} count=${4} />`}
+      ${!loading && !error && shown.length === 0 && html`<div className="card"><${EmptyState} icon="users" title="No matching accounts" subtitle=${query ? "Try a different search." : "Nothing in this group yet."} /></div>`}
 
       ${shown.map((u) => {
         const self = u.username === session?.username;
@@ -111,6 +102,7 @@ export default function AdminUsers() {
           </div>
         `;
       })}
+      <${LoadMore} pages=${pages} />
     <//>
   `;
 }

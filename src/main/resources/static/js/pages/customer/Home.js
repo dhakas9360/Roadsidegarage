@@ -4,6 +4,7 @@ import html from "../../lib/html.js";
 import Layout from "../../components/Layout.js";
 import Button from "../../components/Button.js";
 import Icon from "../../components/Icon.js";
+import RoadScene from "../../components/RoadScene.js";
 import StatusBadge from "../../components/StatusBadge.js";
 import { Alert } from "../../components/Layout.js";
 import { SkeletonList, EmptyState } from "../../components/Spinner.js";
@@ -61,7 +62,7 @@ export default function Home() {
   });
 
   useEffect(() => {
-    Promise.all([api.get("/api/fault-types"), api.get("/api/vehicles/my"), api.get("/api/bookings/my")])
+    Promise.all([api.get("/api/fault-types"), api.get("/api/vehicles/my"), api.get("/api/bookings/my?size=5")])
       .then(([faults, myVehicles, myBookings]) => {
         setFaultTypes(faults);
         setVehicles(myVehicles);
@@ -278,8 +279,11 @@ export default function Home() {
   return html`
     <${Layout} title=${APP_NAME}>
       <div className="home-hero">
-        <h2>Hey ${session?.username || "there"} 👋</h2>
-        <p>What's wrong with your ride today?</p>
+        <div className="home-hero-text">
+          <h2>Hey ${session?.username || "there"} 👋</h2>
+          <p>What's wrong with your ride today?</p>
+        </div>
+        <${RoadScene} once />
       </div>
 
       ${activeBooking &&
@@ -483,7 +487,7 @@ function NearbyBadge({ loading, count, radiusKm, fault, vehicle }) {
   if (loading || !count) {
     return html`<div className="stat-badge"><${Icon} name="garage" size=${14} />${loading ? "Checking nearby garages…" : "Couldn't check nearby garages"}</div>`;
   }
-  const plural = (n) => `${n} garage${n === 1 ? "" : "s"}`;
+  const plural = (n) => `${n >= 100 ? "100+" : n} garage${n === 1 ? "" : "s"}`;
   if (count.bookable > 0) {
     return html`<div className="stat-badge"><${Icon} name="garage" size=${14} />${plural(count.bookable)} can fix this within ${radiusKm} km</div>`;
   }

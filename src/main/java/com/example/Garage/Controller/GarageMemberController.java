@@ -34,6 +34,7 @@ public class GarageMemberController {
     private final UserRepository userRepository;
     private final CurrentUserService currentUserService;
     private final BookingService bookingService;
+    private final com.example.Garage.service.BookingContactEnricher contactEnricher;
 
     @PostMapping
     @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER')")
@@ -96,24 +97,15 @@ public class GarageMemberController {
     @GetMapping("/available-technicians")
     @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER')")
     public ResponseEntity<List<UserSummaryResponse>> availableTechnicians() {
-        Set<Long> alreadyAssigned = garageMemberRepo.findAll().stream()
-                .map(GarageMember::getUserId)
-                .collect(Collectors.toSet());
-
-        List<UserSummaryResponse> result = userRepository.findByRoles_Name("ROLE_GARAGE_MEMBER").stream()
-                .filter(u -> !alreadyAssigned.contains(u.getId()))
+        return ResponseEntity.ok(userRepository.findTechniciansWithoutGarage(org.springframework.data.domain.Limit.of(200)).stream()
                 .map(u -> new UserSummaryResponse(u.getId(), u.getUsername()))
-                .collect(Collectors.toList());
-
-        return ResponseEntity.ok(result);
+                .collect(Collectors.toList()));
     }
 
     @GetMapping("/garage/{garageId}")
     @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER') or hasAuthority('ROLE_GARAGE_MEMBER')")
     public ResponseEntity<List<GarageMember>> listByGarage(@PathVariable Long garageId) {
-        List<GarageMember> members = garageMemberRepo.findByGarage_Id(garageId);
-        members.forEach(this::attachContactInfo);
-        return ResponseEntity.ok(members);
+        return ResponseEntity.ok(contactEnricher.enrichMembers(garageMemberRepo.findByGarage_Id(garageId)));
     }
 
     @GetMapping("/me")
@@ -121,15 +113,8 @@ public class GarageMemberController {
     public ResponseEntity<?> myProfile() {
         GarageMember member = garageMemberRepo.findByUserId(currentUserService.getCurrentUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("No technician profile found for this account"));
-        attachContactInfo(member);
+        contactEnricher.enrichMembers(List.of(member));
         return ResponseEntity.ok(member);
-    }
-
-    private void attachContactInfo(GarageMember member) {
-        userRepository.findById(member.getUserId()).ifPresent(u -> {
-            member.setUsername(u.getUsername());
-            member.setPhone(u.getPhone());
-        });
     }
 
     @PatchMapping("/me/availability")

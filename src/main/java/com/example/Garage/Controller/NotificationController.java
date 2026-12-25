@@ -1,5 +1,7 @@
 package com.example.Garage.Controller;
 
+import com.example.Garage.Dto.PageOf;
+import org.springframework.data.domain.Limit;
 import com.example.Garage.Model.Notification;
 import com.example.Garage.Repository.NotificationRepo;
 import com.example.Garage.exception.ForbiddenActionException;
@@ -21,10 +23,14 @@ public class NotificationController {
     private final NotificationRepo notificationRepo;
     private final CurrentUserService currentUserService;
 
+    /** Newest first; ?before=<id> for the next page. */
     @GetMapping
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<List<Notification>> myNotifications() {
-        return ResponseEntity.ok(notificationRepo.findByUserIdOrderByCreatedAtDesc(currentUserService.getCurrentUserId()));
+    public ResponseEntity<List<Notification>> myNotifications(@RequestParam(required = false) Long before,
+                                                              @RequestParam(required = false) Integer size) {
+        int limit = PageOf.size(size, 30);
+        return PageOf.of(notificationRepo.findByUserIdAndIdLessThanOrderByIdDesc(
+                currentUserService.getCurrentUserId(), PageOf.cursor(before), Limit.of(limit + 1)), limit).toResponse();
     }
 
     @GetMapping("/unread-count")
@@ -49,9 +55,7 @@ public class NotificationController {
     @PatchMapping("/read-all")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> markAllRead() {
-        List<Notification> unread = notificationRepo.findByUserIdAndReadFalse(currentUserService.getCurrentUserId());
-        unread.forEach(n -> n.setRead(true));
-        notificationRepo.saveAll(unread);
+        notificationRepo.markAllRead(currentUserService.getCurrentUserId());
         return ResponseEntity.ok().build();
     }
 }

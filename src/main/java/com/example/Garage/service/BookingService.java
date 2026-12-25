@@ -189,12 +189,16 @@ public class BookingService {
     public List<Booking> dispatchWaitingBookings(Long garageId) {
         locks.lockGarage(garageId); // no-op if this transaction already holds it
         List<Booking> dispatched = new ArrayList<>();
-        for (Booking waiting : bookingRepo.findByGarage_IdAndStatusOrderByCreatedAtAsc(garageId, BookingStatus.UNASSIGNED)) {
-            GarageMember technician = assignmentService.assignTechnician(waiting);
-            if (technician == null) break; // nobody available, the rest keep waiting
-            dispatched.add(assignToBooking(waiting, technician));
+        while (true) {
+            // a few at a time: a long queue isn't loaded just to find nobody is free. Assigned ones leave the queue.
+            List<Booking> next = bookingRepo.findByGarage_IdAndStatusOrderByCreatedAtAsc(garageId, BookingStatus.UNASSIGNED, org.springframework.data.domain.Limit.of(20));
+            if (next.isEmpty()) return dispatched;
+            for (Booking waiting : next) {
+                GarageMember technician = assignmentService.assignTechnician(waiting);
+                if (technician == null) return dispatched; // nobody available, the rest keep waiting
+                dispatched.add(assignToBooking(waiting, technician));
+            }
         }
-        return dispatched;
     }
 
     /** Retries auto-assignment (by rating) for a booking that was left UNASSIGNED because every technician was busy. */
