@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import html from "../../lib/html.js";
 import Layout, { Alert } from "../../components/Layout.js";
 import Button from "../../components/Button.js";
@@ -7,35 +7,60 @@ import StatusBadge from "../../components/StatusBadge.js";
 import { RatingStars } from "../../components/RatingStars.js";
 import { SkeletonList, EmptyState } from "../../components/Spinner.js";
 import { api } from "../../api.js";
-import { ACTIVE_STATUSES, TRACKABLE_STATUSES, FINISHED_STATUSES, humanize, money, friendlyDate, mapsLink, poll } from "../../lib/format.js";
+import { ACTIVE_STATUSES, TRACKABLE_STATUSES, humanize, money, friendlyDate, mapsLink, poll } from "../../lib/format.js";
 import { useLive } from "../../live.js";
 import useLocationSharing from "../../lib/useLocationSharing.js";
+import usePages from "../../lib/usePages.js";
+import useDebounced from "../../lib/useDebounced.js";
+import LoadMore from "../../components/LoadMore.js";
 
 export default function MyJobs() {
-  const [jobs, setJobs] = useState([]);
   const [profile, setProfile] = useState(null);
-  const [garages, setGarages] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const pages = usePages(profile ? "/api/jobs/assigned" : null, { isPaged: (j) => !ACTIVE_STATUSES.has(j.status) });
+  const jobs = pages.items;
+  const [completedCount, setCompletedCount] = useState(0);
+  const [garageQuery, setGarageQuery] = useState("");
+  const garageSearch = useDebounced(garageQuery.trim());
+  const [garages, setGarages] = useState(null); // to join: { items, hasMore }
+  const [profileLoading, setProfileLoading] = useState(true);
+  const loading = profileLoading || pages.loading;
   const [error, setError] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [joiningId, setJoiningId] = useState(null);
   const [togglingAvail, setTogglingAvail] = useState(false);
   const [showDone, setShowDone] = useState(false);
 
-  const load = () =>
+  const loadProfile = () =>
     api
       .get("/api/garage-members/me")
-      .then((p) => {
+      .then(async (p) => {
+        const summary = await api.get("/api/jobs/summary");
+        setCompletedCount(summary.finished);
         setProfile(p);
-        return api.get("/api/jobs/assigned").then((j) => setJobs(j.sort((a, b) => b.id - a.id)));
       })
       .catch((err) => {
         if (err.status !== 404) throw err;
         setProfile(null);
-        return api.get("/api/garages").then(setGarages);
       })
       .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
+      .finally(() => setProfileLoading(false));
+  // pages is a new object on every render; the ref lets the poll below use the latest one
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
+  const load = () => Promise.all([loadProfile(), pagesRef.current.reload()]);
+
+  // not in a garage yet: find it by name or place
+  useEffect(() => {
+    if (profileLoading || profile) return undefined;
+    let cancelled = false;
+    api
+      .getPage(`/api/garages?q=${encodeURIComponent(garageSearch)}`)
+      .then((page) => !cancelled && setGarages(page))
+      .catch((err) => !cancelled && setError(err.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [profileLoading, profile, garageSearch]);
 
   useEffect(() => {
     load();
@@ -113,9 +138,15 @@ export default function MyJobs() {
     return html`
       <${Layout} title="Join a garage" subtitle="Pick the garage you work at to start receiving jobs">
         <${Alert} onClose=${() => setError(null)}>${error}<//>
-        ${garages.length === 0
-          ? html`<div className="card"><${EmptyState} icon="garage" title="No garages yet" subtitle="Once a garage owner registers their garage, it'll show up here." /></div>`
-          : garages.map(
+        <div className="field field-icon" style=${{ marginBottom: 12 }}>
+          <span className="field-icon-glyph"><${Icon} name="search" size=${17} /></span>
+          <input aria-label="Search garages" value=${garageQuery} onInput=${(e) => setGarageQuery(e.target.value)} placeholder="Search your garage by name or place" />
+        </div>
+        ${!garages && !error && html`<${SkeletonList} count=${3} />`}
+        ${garages?.hasMore && html`<p className="hint" style=${{ marginBottom: 10 }}>Showing the first ${garages.items.length}. Type a name or place to find yours.</p>`}
+        ${garages?.items.length === 0
+          ? html`<div className="card"><${EmptyState} icon="garage" title=${garageSearch ? "No garage found" : "No garages yet"} subtitle=${garageSearch ? "Try part of the name, or the area." : "Once a garage owner registers their garage, it'll show up here."} /></div>`
+          : garages?.items.map(
               (g) => html`
                 <div key=${g.id} className="card">
                   <div className="person">
@@ -135,12 +166,11 @@ export default function MyJobs() {
 
   const active = jobs.filter((j) => ACTIVE_STATUSES.has(j.status));
   const done = jobs.filter((j) => !ACTIVE_STATUSES.has(j.status)); // history: completed, rated and cancelled
-  const completedCount = jobs.filter((j) => FINISHED_STATUSES.has(j.status)).length;
   const visible = showDone ? done : active;
 
   return html`
     <${Layout} title="My jobs" subtitle=${profile.garage?.name}>
-      <${Alert} onClose=${() => setError(null)}>${error}<//>
+      <${Alert} onClose=${() => (setError(null), pages.setError(null))}>${error || pages.error}<//>
 
       <div className="card">
         <div className="settings-row">
@@ -253,6 +283,7 @@ export default function MyJobs() {
           </article>
         `;
       })}
+      ${showDone && html`<${LoadMore} pages=${pages} />`}
     <//>
   `;
 }

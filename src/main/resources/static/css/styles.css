@@ -3,30 +3,31 @@
    Tokens first; every colour used below comes from a token so light and
    dark themes stay in sync.
    ========================================================================= */
-:root {
-  --accent: #f2602a;
-  --accent-hover: #dc5020;
-  --accent-press: #c4461b;
-  --accent-soft: #fff0e9;
-  --accent-soft-2: #ffe1d3;
-  --accent-ink: #b8400f;
-  --on-accent: #ffffff;
+:root, .light-zone { /* .light-zone: always light, e.g. the front page */
+  /* saffron. Text on it is dark brown (--on-accent): white on saffron is too faint to read */
+  --accent: #ff9933;
+  --accent-hover: #f98a1c;
+  --accent-press: #ea7a08;
+  --accent-soft: #fff4e6;
+  --accent-soft-2: #ffe5c7;
+  --accent-ink: #9a4600;
+  --on-accent: #2b1604;
 
-  --ink: #14161b;
-  --ink-2: #3c404a;
-  --muted: #6b7080;
-  --faint: #9aa0ad;
+  --ink: #231a12;
+  --ink-2: #4b3f34;
+  --muted: #75685b;
+  --faint: #a99b8c;
 
-  --bg: #f5f6f8;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f8f9fb;
-  --border: #e5e7ec;
-  --border-strong: #d3d7de;
+  --surface-2: #fffaf3;
+  --border: #f0e5d8;
+  --border-strong: #ddcdbb;
 
   --blue: #2563eb;   --blue-soft: #e8efff;
   --teal: #0d9488;   --teal-soft: #e0f5f3;
   --green: #16a34a;  --green-soft: #e5f6ec;
-  --amber: #b45309;  --amber-soft: #fff4dc;
+  --amber: #7a5c00;  --amber-soft: #fff6c9;
   --violet: #7c3aed; --violet-soft: #f0eaff;
   --red: #dc2626;    --red-soft: #fdecec;
   --star: #f5a524;
@@ -36,23 +37,24 @@
   --radius-md: 12px;
   --radius-sm: 10px;
 
-  --shadow-sm: 0 1px 2px rgba(20, 22, 27, 0.05);
-  --shadow: 0 1px 2px rgba(20, 22, 27, 0.04), 0 4px 14px rgba(20, 22, 27, 0.06);
-  --shadow-lg: 0 10px 30px rgba(20, 22, 27, 0.14);
-  --focus: 0 0 0 3px rgba(242, 96, 42, 0.28);
+  --shadow-sm: 0 1px 2px rgba(74, 40, 10, 0.05);
+  --shadow: 0 1px 2px rgba(74, 40, 10, 0.04), 0 4px 14px rgba(74, 40, 10, 0.06);
+  --shadow-lg: 0 10px 30px rgba(74, 40, 10, 0.14);
+  --focus: 0 0 0 3px rgba(214, 107, 0, 0.42);
 
-  --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display: "Baloo 2", "Mukta", system-ui, sans-serif;
+  --font: "Mukta", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  --accent: #ff7a45;
-  --accent-hover: #ff8c5d;
-  --accent-press: #f2602a;
-  --accent-soft: rgba(255, 122, 69, 0.14);
-  --accent-soft-2: rgba(255, 122, 69, 0.24);
-  --accent-ink: #ffa47e;
-  --on-accent: #1a0d06;
+  --accent: #ffa64d;
+  --accent-hover: #ffb468;
+  --accent-press: #ff9933;
+  --accent-soft: rgba(255, 166, 77, 0.14);
+  --accent-soft-2: rgba(255, 166, 77, 0.24);
+  --accent-ink: #ffc58c;
+  --on-accent: #231203;
 
   --ink: #eef0f4;
   --ink-2: #c5c9d2;
@@ -75,7 +77,7 @@
   --shadow-sm: none;
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.02), 0 6px 18px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 14px 40px rgba(0, 0, 0, 0.55);
-  --focus: 0 0 0 3px rgba(255, 122, 69, 0.35);
+  --focus: 0 0 0 3px rgba(255, 166, 77, 0.4);
   color-scheme: dark;
 }
 
@@ -253,7 +255,7 @@ a.btn { text-decoration: none; }
 .btn-sm { height: 36px; padding: 0 12px; font-size: 13.5px; border-radius: 10px; gap: 6px; }
 .btn-lg { height: 54px; font-size: 16px; border-radius: 14px; }
 
-.btn-primary { background: var(--accent); color: var(--on-accent); box-shadow: 0 1px 0 rgba(255,255,255,.15) inset, 0 6px 16px -6px rgba(242, 96, 42, .55); }
+.btn-primary { background: var(--accent); color: var(--on-accent); box-shadow: 0 1px 0 rgba(255,255,255,.15) inset, 0 6px 16px -6px rgba(234, 122, 8, .6); }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn-primary:active:not(:disabled) { background: var(--accent-press); }
 .btn-secondary { background: var(--accent-soft); color: var(--accent-ink); }
@@ -455,9 +457,6 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border-radius
 .alert-warning { background: var(--amber-soft); color: var(--amber); }
 
 /* ---- Hero / banners ---- */
-.home-hero { margin: 4px 2px 16px; }
-.home-hero h2 { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; }
-.home-hero p { color: var(--muted); margin-top: 4px; font-size: 14.5px; }
 
 .sos-btn {
   width: 100%; display: flex; align-items: center; gap: 14px; text-align: left;
@@ -522,26 +521,7 @@ details.manual[open] summary { margin-bottom: 8px; }
 .page-head h2 { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
 .page-head p { color: var(--muted); font-size: 13px; margin-top: 1px; }
 
-/* ---- Auth ---- */
-.auth-bg {
-  min-height: 100vh; display: flex; align-items: center; justify-content: center;
-  padding: 32px 16px; position: relative; overflow: hidden;
-  background:
-    radial-gradient(60% 50% at 15% 0%, color-mix(in srgb, var(--accent) 18%, transparent) 0%, transparent 70%),
-    radial-gradient(50% 40% at 100% 100%, color-mix(in srgb, var(--blue) 12%, transparent) 0%, transparent 70%),
-    var(--bg);
-}
-.auth-card { width: 100%; max-width: 420px; position: relative; z-index: 1; }
-.auth-brand { text-align: center; margin-bottom: 22px; }
-.auth-logo {
-  width: 56px; height: 56px; border-radius: 16px; margin: 0 auto 14px;
-  background: var(--accent); color: var(--on-accent);
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 12px 28px -8px rgba(242, 96, 42, .6);
-}
-.auth-title { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; }
-.auth-sub { color: var(--muted); margin-top: 6px; font-size: 14px; }
-.auth-card .card { padding: 22px; box-shadow: var(--shadow); }
+/* ---- Auth: styles at the end, under "Front page" ---- */
 .auth-switch { text-align: center; margin-top: 16px; color: var(--muted); font-size: 13.5px; }
 .auth-footer { text-align: center; margin-top: 18px; font-size: 12px; color: var(--faint); }
 .auth-footer a { color: var(--muted); font-weight: 650; text-decoration: none; }
@@ -724,3 +704,118 @@ details.manual[open] summary { margin-bottom: 8px; }
 .week-col:hover .week-tip, .week-col:focus-visible .week-tip { opacity: 1; }
 .week-col:hover .week-bar, .week-col:focus-visible .week-bar { filter: brightness(1.08); }
 .card-footer .muted .price-sm { color: var(--ink); }
+
+.load-more { display: flex; justify-content: center; margin: 4px 0 14px; }
+
+/* ---- Type: Baloo 2 for headings and numbers, Mukta for everything else (both cover Hindi) ---- */
+h1, h2, h3, .topbar-title, .card-title, .section-title, .stat-value, .price, .price-sm, .btn, .sos-title,
+.info-banner-title, .empty-title, .otp-digits, .track-title, .auth-brand {
+  font-family: var(--font-display); letter-spacing: -0.005em;
+}
+.topbar-title, .card-title, .stat-value, .price, .price-sm, .sos-title, .info-banner-title { line-height: 1.2; }
+.btn { font-size: 16px; font-weight: 700; }
+.btn-sm { font-size: 14.5px; }
+.btn > span { transform: translateY(1px); } /* Baloo sits a little high in its line */
+.btn > .spinner { transform: none; }
+
+/* ---- Front page (log in, sign up): saffron picture beside or above a white form ---- */
+.light-zone { color: var(--ink); background: var(--bg); }
+.auth { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+.auth-hero { background: var(--accent); color: var(--on-accent); display: flex; flex-direction: column; overflow: hidden; }
+.auth-brand { display: flex; align-items: center; gap: 10px; padding: 18px 20px 0; font-weight: 800; font-size: 22px; line-height: 1; }
+.auth-brand .brand-mark { background: #fff; color: var(--accent-ink); }
+.auth-pitch { padding: 16px 20px 0; }
+.auth-pitch h1 { font-size: clamp(34px, 10vw, 44px); font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+.auth-pitch h1 span { display: inline-block; animation: rise .6s cubic-bezier(.2, .8, .3, 1) both; }
+.auth-pitch h1 span:last-child { animation-delay: .18s; }
+.auth-pitch p { display: none; }
+.auth-panel { flex: 1; display: flex; justify-content: center; padding: 12px 20px 32px; }
+.auth-form { width: 100%; max-width: 400px; }
+.auth-title { font-size: 28px; font-weight: 800; line-height: 1.15; }
+.auth-sub { color: var(--muted); margin: 2px 0 18px; font-size: 15px; }
+@media (min-width: 900px) {
+  .auth { flex-direction: row; }
+  .auth-hero { flex: 1.25; }
+  .auth-brand { padding: 32px 44px 0; font-size: 26px; }
+  .auth-pitch { margin: auto 0; padding: 24px 44px; }
+  .auth-pitch h1 { font-size: clamp(56px, 6.4vw, 92px); }
+  .auth-pitch h1 span { display: block; width: max-content; }
+  .auth-pitch p { display: block; max-width: 34ch; margin-top: 18px; font-size: 19px; font-weight: 500; line-height: 1.4; }
+  .auth-panel { align-items: center; padding: 40px; }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+
+/* ---- Customer home: greeting on saffron ---- */
+.home-hero { background: var(--accent); color: #2b1604; border-radius: var(--radius-xl); overflow: hidden; margin: 0 0 14px; }
+.home-hero-text { padding: 16px 18px 0; }
+.home-hero h2 { font-size: 28px; font-weight: 800; line-height: 1.1; overflow-wrap: anywhere; }
+.home-hero p { font-size: 15.5px; font-weight: 500; }
+.home-hero .road-scene { height: clamp(128px, 29vw, 172px); margin-top: -14px; }
+.fault-chip { animation: rise .35s cubic-bezier(.2, .8, .3, 1) both; }
+.fault-chip:nth-child(2) { animation-delay: .05s; } .fault-chip:nth-child(3) { animation-delay: .1s; }
+.fault-chip:nth-child(4) { animation-delay: .15s; } .fault-chip:nth-child(n + 5) { animation-delay: .2s; }
+.fault-chip.active .fault-emoji { animation: nudge .45s ease-out; }
+@keyframes nudge { 30% { transform: rotate(-12deg) scale(1.15); } 65% { transform: rotate(9deg); } }
+
+/* ---- Road scene (components/RoadScene.js) ----
+   One 13 s story on a shared clock: 0-10% the car rolls in and stops, 18-36% the mechanic arrives,
+   40-58% the repair, 64-90% both drive off. The transforms outside the keyframes are the resting
+   picture, shown when animation is off. */
+.road-scene { display: block; width: 100%; height: auto; --clock: 13s; }
+.auth .road-scene { min-height: 150px; }
+.rs-white { fill: #fff; } .rs-line { stroke: #3a2412; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; } .rs-none { fill: none; }
+.rs-sun { fill: #fff3e0; } .rs-far { fill: #ffb566; } .rs-near { fill: #ffd3a1; }
+.rs-road { fill: #3a2412; } .rs-cap { fill: #ea7a08; } .rs-stone text { font: 700 7.5px var(--font); fill: #3a2412; }
+.rs-tyre { fill: #3a2412; } .rs-spoke { stroke: #3a2412; stroke-width: 1.6; fill: none; } .rs-glass { fill: #ffe5c7; }
+.rs-hazard { fill: #dc2626; } .rs-smoke { fill: #fff; opacity: .8; } .rs-wrench { fill: #9a4600; }
+.rs-box { fill: #ffd3a1; } .rs-body { fill: #c2410c; } .rs-helmet { fill: #fff; }
+.rs-frame, .rs-leg, .rs-torso, .rs-arm { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.rs-frame { stroke: #3a2412; stroke-width: 5; } .rs-leg { stroke: #3a2412; stroke-width: 8; } .rs-torso { stroke: #fff; stroke-width: 13; } .rs-arm { stroke: #9a4600; stroke-width: 5; }
+.rs-car { transform: translateX(282px); } .rs-scooter { transform: translateX(176px); }
+.rs-hood { transform: rotate(-52deg); transform-origin: 130px 133px; }
+
+.rs-sun { animation: sunrise 1.6s cubic-bezier(.2, .7, .3, 1) both; }
+.rs-car { animation: rs-car var(--clock) infinite; }
+.rs-scooter { animation: rs-scooter var(--clock) infinite; }
+.rs-wheel-car { animation: rs-wheel-car var(--clock) infinite; }
+.rs-wheel-scooter { animation: rs-wheel-scooter var(--clock) infinite; }
+.rs-hood { animation: rs-hood var(--clock) infinite; }
+.rs-smoke { animation: rs-trouble var(--clock) infinite; }
+.rs-smoke circle { animation: rs-puff 1.6s ease-out infinite; }
+.rs-smoke circle:nth-child(2) { animation-delay: .5s; } .rs-smoke circle:nth-child(3) { animation-delay: 1s; }
+.rs-hazard { animation: rs-trouble var(--clock) infinite; }
+.rs-hazard circle { animation: rs-blink 1s steps(1) infinite; }
+.rs-fix { animation: rs-fix var(--clock) infinite; transform-origin: 112px 97px; }
+.rs-fix .rs-wrench { animation: rs-turn .7s ease-in-out infinite alternate; transform-origin: 12px 12px; }
+@keyframes sunrise { from { transform: translateY(90px); } to { transform: none; } }
+@keyframes rs-car {
+  0% { transform: translateX(-190px); animation-timing-function: cubic-bezier(.2, .6, .4, 1); }
+  10%, 64% { transform: translateX(282px); animation-timing-function: cubic-bezier(.6, 0, .8, .5); }
+  80%, 100% { transform: translateX(700px); }
+}
+@keyframes rs-wheel-car { 0% { transform: none; animation-timing-function: cubic-bezier(.2, .6, .4, 1); } 10%, 64% { transform: rotate(1800deg); animation-timing-function: cubic-bezier(.6, 0, .8, .5); } 80%, 100% { transform: rotate(3400deg); } }
+@keyframes rs-scooter {
+  0%, 18% { transform: translateX(-120px); animation-timing-function: cubic-bezier(.3, .5, .4, 1); }
+  36%, 72% { transform: translateX(176px); animation-timing-function: cubic-bezier(.6, 0, .8, .5); }
+  92%, 100% { transform: translateX(700px); }
+}
+@keyframes rs-wheel-scooter { 0%, 18% { transform: none; animation-timing-function: cubic-bezier(.3, .5, .4, 1); } 36%, 72% { transform: rotate(1540deg); animation-timing-function: cubic-bezier(.6, 0, .8, .5); } 92%, 100% { transform: rotate(4200deg); } }
+@keyframes rs-hood { 0%, 11% { transform: none; } 14%, 56% { transform: rotate(-52deg); } 59%, 100% { transform: none; } }
+@keyframes rs-trouble { 0%, 11% { opacity: 0; } 13%, 50% { opacity: 1; } 56%, 100% { opacity: 0; } }
+@keyframes rs-puff { from { transform: translateY(8px); opacity: 0; } 40% { opacity: .9; } to { transform: translateY(-14px); opacity: 0; } }
+@keyframes rs-blink { 50% { opacity: .15; } }
+@keyframes rs-fix { 0%, 38% { opacity: 0; transform: scale(.4); } 41%, 60% { opacity: 1; transform: none; } 63%, 100% { opacity: 0; transform: scale(.4); } }
+@keyframes rs-turn { from { transform: rotate(-22deg); } to { transform: rotate(22deg); } }
+
+/* every-day version: the mechanic arrives once, then everything rests */
+.road-scene.once * { animation: none; }
+.road-scene.once .rs-scooter { animation: rs-arrive 1.8s .3s cubic-bezier(.25, .6, .35, 1) both; }
+.road-scene.once .rs-wheel-scooter { animation: rs-arrive-wheel 1.8s .3s cubic-bezier(.25, .6, .35, 1) both; }
+.road-scene.once .rs-fix { animation: pop .3s 2.1s ease-out both; }
+.road-scene.once .rs-hazard circle { animation: rs-blink 1s steps(1) 3; }
+@keyframes rs-arrive { from { transform: translateX(-120px); } to { transform: translateX(176px); } }
+@keyframes rs-arrive-wheel { to { transform: rotate(1540deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .road-scene, .road-scene *, .auth-pitch h1 span, .fault-chip, .fault-chip * { animation: none !important; }
+}

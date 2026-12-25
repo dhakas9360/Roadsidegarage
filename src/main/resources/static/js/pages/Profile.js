@@ -35,7 +35,8 @@ export default function Profile() {
   const isCustomer = (session?.roles || []).includes("ROLE_USER");
 
   const [profile, setProfile] = useState(null);
-  const [orders, setOrders] = useState([]);
+  const [orders, setOrders] = useState([]); // the latest few
+  const [totals, setTotals] = useState(null); // over all bookings
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [saved, setSaved] = useState(null);
@@ -46,8 +47,13 @@ export default function Profile() {
   const [theme, setTheme] = useState(getTheme());
 
   useEffect(() => {
-    Promise.all([api.get("/api/users/me"), isCustomer ? api.get("/api/bookings/my") : Promise.resolve([])])
-      .then(([u, o]) => {
+    Promise.all([
+      api.get("/api/users/me"),
+      isCustomer ? api.get("/api/bookings/my?size=3") : [],
+      isCustomer ? api.get("/api/bookings/my/summary") : null,
+    ])
+      .then(([u, o, s]) => {
+        setTotals(s);
         setProfile(u);
         setOrders(o.sort((a, b) => b.id - a.id));
       })
@@ -85,8 +91,6 @@ export default function Profile() {
 
   if (loading) return html`<${Layout} title="Profile"><${SkeletonList} count=${2} /><//>`;
   if (!profile) return html`<${Layout} title="Profile"><${Alert}>${error || "Couldn't load your profile."}<//><//>`;
-
-  const totalSpent = orders.filter((o) => o.status === "COMPLETED" || o.status === "RATED").reduce((s, o) => s + (o.quotedPrice || 0), 0);
 
   return html`
     <${Layout} title="Profile">
@@ -150,8 +154,8 @@ export default function Profile() {
           <${Button} size="sm" variant="ghost" iconRight="chevron" onClick=${() => navigate("/customer/bookings")}>See all<//>
         </div>
         <div className="stats" style=${{ gridTemplateColumns: "1fr 1fr" }}>
-          <div className="stat"><div className="stat-value">${orders.length}</div><div className="stat-label">Bookings</div></div>
-          <div className="stat"><div className="stat-value">${money(totalSpent)}</div><div className="stat-label">Spent on fixes</div></div>
+          <div className="stat"><div className="stat-value">${totals?.total ?? orders.length}</div><div className="stat-label">Bookings</div></div>
+          <div className="stat"><div className="stat-value">${money(totals?.finishedValue)}</div><div className="stat-label">Spent on fixes</div></div>
         </div>
         ${orders.slice(0, 3).map(
           (o) => html`

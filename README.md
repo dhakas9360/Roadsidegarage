@@ -126,6 +126,15 @@ Several booking rules are "check, then write": the garage's daily limit, one act
 - Counts are kept in the server's memory: they reset on restart, and several instances would each count separately.
 - The test suite runs with limits off (`pom.xml`), and `RateLimitTest` turns them on.
 
+### Long lists and search
+
+- **Indexes** (`V3__indexes.sql`) cover the lookups the app does all the time. PostgreSQL doesn't index foreign keys by itself.
+- **Lists come in pages.** The body stays a plain JSON array, and the `X-Has-More` header says whether there is more. Ask for the next page with `?before=<last id>` (and `?size=`, at most 200). Unlike page numbers, this doesn't skip or repeat rows when new ones arrive. On the screens, `lib/usePages.js` and `<LoadMore>` handle it.
+- **Booking lists always include every active booking** on the first page, however old, plus the newest 20 finished ones. Only the finished ones are paged, so a waiting customer is never hidden behind "Show older".
+- **Totals come from the `/summary` endpoints**, which count in the database, never from counting the rows on screen.
+- **Nearby search** (`GarageSearchService`) lets the database pick the nearest garages inside a latitude/longitude box, then checks the exact distance. It returns at most 100.
+- **One query per list, not per row:** booking queries load garage, vehicle, fault and technician together, and `BookingContactEnricher` fetches all names and phones at once. `PagingAndSearchTest` fails if a longer list starts needing more queries.
+
 ### Frontend architecture
 
 The static frontend (`src/main/resources/static/js/`) is a small SPA with no bundler:
@@ -186,7 +195,7 @@ Nobody can sign up as an admin. The account is created on startup from the `ADMI
 - **Overview**: revenue from finished jobs (all time and last 30 days), bookings per day for the last 7 days, bookings by status, average rating, accounts by role, new sign-ups, plus a **Needs attention** list (bookings waiting for a technician, garages with no prices, suspended garages, disabled accounts)
 - **Users**: search by name/email/phone, filter by role, see join date and last sign-in, and **disable / re-enable** an account. A disabled user is signed out at once (their live connection is closed and their token stops working), can't sign in, and a disabled technician is taken offline so they get no new jobs. Admins can't disable themselves.
 - **Garages**: owner, technicians, prices and booking counts, and **suspend / reinstate**. A suspended garage is hidden from search and takes no new bookings (jobs already booked can still be finished), and its owner is notified.
-- **Bookings**: the newest 300 bookings with customer, technician, vehicle and price, filterable by status, and **cancel** any active booking (customer, garage and technician are all notified).
+- **Bookings**: all bookings, newest first, with customer, technician, vehicle and price, filterable by status, and **cancel** any active booking (customer, garage and technician are all notified).
 
 ---
 
@@ -211,9 +220,9 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 | Method | Path | Role | Description |
 |---|---|---|---|
 | POST | `/api/garages` | Owner | Create a garage |
-| GET | `/api/garages` | any | List all garages |
+| GET | `/api/garages?q=` | any | Garages by name or address, at most 50 (technicians looking for theirs) |
 | GET | `/api/garages/my` | Owner | Owner's own garages |
-| GET | `/api/garages/nearby` | any | Haversine distance search; adds price when `faultTypeId` + `vehicleTypeId` given |
+| GET | `/api/garages/nearby` | any | The nearest garages within `radiusKm` (at most 100); adds price when `faultTypeId` + `vehicleTypeId` given |
 
 ### Prices — `/api/garages/{garageId}/prices`
 | Method | Path | Role | Description |
@@ -237,8 +246,10 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 | Method | Path | Role | Description |
 |---|---|---|---|
 | POST | `/api/bookings/place` | Customer | Create a booking; triggers auto-assignment |
-| GET | `/api/bookings/my` | Customer | Own booking history |
-| GET | `/api/bookings/garage/{id}` | Owner (own garage) | Bookings for a garage |
+| GET | `/api/bookings/my?before=&size=` | Customer | Own bookings: all active ones plus finished ones in pages |
+| GET | `/api/bookings/my/summary` | Customer | Totals over all own bookings |
+| GET | `/api/bookings/garage/{id}?before=&size=` | Owner (own garage) | Bookings for a garage: all active ones plus finished ones in pages |
+| GET | `/api/bookings/garage/{id}/summary?date=` | Owner (own garage) | Totals for a garage, and how many are booked on `date` |
 | PATCH | `/api/bookings/{id}/cancel` | Customer or Owner | Cancel a booking |
 | PATCH | `/api/bookings/{id}/reassign` | Owner | Retry auto-assignment for an unassigned booking |
 | PATCH | `/api/bookings/{id}/assign?technicianId=` | Owner | Manually assign a specific technician |
@@ -248,7 +259,8 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 ### Jobs — `/api/jobs` *(Technician)*
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/jobs/assigned` | List jobs assigned to the current technician |
+| GET | `/api/jobs/assigned?before=&size=` | The current technician's jobs: all active ones plus finished ones in pages |
+| GET | `/api/jobs/summary` | Totals over all their jobs |
 | PATCH | `/api/jobs/{id}/depart` | Assigned → En route ("on my way") |
 | PATCH | `/api/jobs/{id}/accept` | Assigned / En route → In Progress ("arrived") |
 | PATCH | `/api/jobs/{id}/complete` | In Progress → Completed; body `{"code":"1234"}` = the customer's completion code (5 wrong tries → a new code is issued) |
@@ -272,7 +284,7 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 ### Notifications — `/api/notifications`
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/notifications` | List own notifications |
+| GET | `/api/notifications?before=&size=` | Own notifications, newest first, in pages |
 | GET | `/api/notifications/unread-count` | Unread count (polled by the UI) |
 | PATCH | `/api/notifications/{id}/read` | Mark one as read |
 | PATCH | `/api/notifications/read-all` | Mark all as read |
@@ -281,11 +293,11 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/admin/stats` | Platform numbers: users by role, garages, bookings by status, revenue, last 7 days |
-| GET | `/api/admin/users?q=&role=` | Accounts, newest first (max 500). Never includes password hashes |
+| GET | `/api/admin/users?q=&role=&enabled=&before=` | Accounts, newest first, 50 at a time. Never includes password hashes |
 | PATCH | `/api/admin/users/{id}/enabled` | `{"enabled": false}` blocks an account and signs it out; `true` re-enables it |
-| GET | `/api/admin/garages` | Every garage, including suspended ones, with counts |
+| GET | `/api/admin/garages?q=&suspended=&unpriced=&before=` | Every garage, including suspended ones, with counts, 50 at a time |
 | PATCH | `/api/admin/garages/{id}/suspended` | `{"suspended": true}` hides a garage and stops new bookings; `false` reinstates it |
-| GET | `/api/admin/bookings?status=` | Newest 300 bookings, optionally one status |
+| GET | `/api/admin/bookings?status=&active=&q=&before=` | Bookings, newest first, 50 at a time. `q=#12` finds booking 12 |
 | PATCH | `/api/admin/bookings/{id}/cancel` | Cancel an active booking on everyone's behalf |
 
 ### Live updates — `/api/stream`
@@ -421,7 +433,8 @@ erDiagram
 - **The schema is managed by Flyway.** Migrations live in `src/main/resources/db/migration` and run in order on startup; Flyway records what ran in the `flyway_schema_history` table. Hibernate only *validates* (`ddl-auto=validate`): if the tables don't match the entities, the app refuses to start instead of quietly changing the database.
   - `V1__baseline.sql` is the schema exactly as Hibernate built it before Flyway (checked column by column on PostgreSQL). A database that already existed then, like the live one, is not rebuilt: Flyway marks it as version 1 (`baseline-on-migrate`) and runs only V2 onwards.
   - `V2__admin_panel.sql` adds the admin columns and drops the old `bookings_status_check` constraint (which the removed `SchemaPatcher` used to drop on every start).
-  - **To change the schema:** change the entity *and* add a new file `V3__what_changed.sql` (the next number). Never edit a migration that has already been deployed: Flyway checks their checksums and will refuse to start. Write SQL that PostgreSQL and H2 both accept, then run `./mvnw test`: `PostgresMigrationTest` runs every migration on a real PostgreSQL.
+  - `V3__indexes.sql` adds indexes only; no data changes.
+  - **To change the schema:** change the entity *and* add a new file `V4__what_changed.sql` (the next number). Never edit a migration that has already been deployed: Flyway checks their checksums and will refuse to start. Write SQL that PostgreSQL and H2 both accept, then run `./mvnw test`: `PostgresMigrationTest` runs every migration on a real PostgreSQL.
 
 ---
 
@@ -460,7 +473,7 @@ src/main/java/com/example/Garage/
 
 src/main/resources/
 ├── application.properties
-├── db/migration/     Flyway migrations (V1__baseline.sql, V2__admin_panel.sql, ...)
+├── db/migration/     Flyway migrations (V1__baseline.sql, V2__admin_panel.sql, V3__indexes.sql)
 └── static/
     ├── index.html
     ├── css/styles.css

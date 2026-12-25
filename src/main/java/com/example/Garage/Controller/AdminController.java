@@ -11,6 +11,7 @@ import com.example.Garage.service.AdminService;
 import com.example.Garage.service.CurrentUserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -31,11 +32,14 @@ public class AdminController {
         return adminService.stats();
     }
 
-    /** Newest first, at most 500. q matches username, email or phone; role is e.g. ROLE_GARAGE_OWNER. */
+    /** Newest first, 50 at a time (?before=<id> for more). q matches username, email or phone; role is e.g. ROLE_GARAGE_OWNER. */
     @GetMapping("/users")
-    public List<AdminUserResponse> users(@RequestParam(required = false) String q,
-                                         @RequestParam(required = false) String role) {
-        return adminService.users(q, role);
+    public ResponseEntity<List<AdminUserResponse>> users(@RequestParam(required = false) String q,
+                                                         @RequestParam(required = false) String role,
+                                                         @RequestParam(required = false) Boolean enabled,
+                                                         @RequestParam(required = false) Long before,
+                                                         @RequestParam(required = false) Integer size) {
+        return adminService.users(q, role, enabled, before, size).toResponse();
     }
 
     /** Disable (block) or re-enable an account. A disabled user is signed out everywhere. */
@@ -44,9 +48,14 @@ public class AdminController {
         return adminService.setUserEnabled(id, request.enabled(), currentUserService.getCurrentUserId());
     }
 
+    /** Newest first, 50 at a time. q matches the garage's name or address, or its owner's username. */
     @GetMapping("/garages")
-    public List<AdminGarageResponse> garages() {
-        return adminService.garages();
+    public ResponseEntity<List<AdminGarageResponse>> garages(@RequestParam(required = false) String q,
+                                                             @RequestParam(required = false) Boolean suspended,
+                                                             @RequestParam(defaultValue = "false") boolean unpriced,
+                                                             @RequestParam(required = false) Long before,
+                                                             @RequestParam(required = false) Integer size) {
+        return adminService.garages(q, suspended, unpriced, before, size).toResponse();
     }
 
     /** Suspend (hide from search, block new bookings) or reinstate a garage. The owner is notified. */
@@ -55,10 +64,14 @@ public class AdminController {
         return adminService.setGarageSuspended(id, request.suspended());
     }
 
-    /** Newest 300 bookings, optionally only one status. */
+    /** Newest first, 50 at a time; one status, or active=true for all unfinished ones. q also takes a booking number. */
     @GetMapping("/bookings")
-    public List<Booking> bookings(@RequestParam(required = false) BookingStatus status) {
-        return adminService.bookings(status);
+    public ResponseEntity<List<Booking>> bookings(@RequestParam(required = false) BookingStatus status,
+                                                  @RequestParam(defaultValue = "false") boolean active,
+                                                  @RequestParam(required = false) String q,
+                                                  @RequestParam(required = false) Long before,
+                                                  @RequestParam(required = false) Integer size) {
+        return adminService.bookings(status, active, q, before, size).toResponse();
     }
 
     @PatchMapping("/bookings/{id}/cancel")

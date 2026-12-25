@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import html from "../../lib/html.js";
 import Layout, { Alert } from "../../components/Layout.js";
 import { ConfirmButton } from "../../components/Button.js";
@@ -7,9 +7,12 @@ import StatusBadge from "../../components/StatusBadge.js";
 import { SkeletonList, EmptyState } from "../../components/Spinner.js";
 import { api } from "../../api.js";
 import { useRoute, navigate } from "../../router.js";
+import usePages from "../../lib/usePages.js";
+import useDebounced from "../../lib/useDebounced.js";
+import LoadMore from "../../components/LoadMore.js";
 import { ACTIVE_STATUSES, humanize, money, friendlyDate, timeAgo, FAULT_EMOJI } from "../../lib/format.js";
 
-// "active" is a client-side group; the others are single statuses the server filters on
+// "active" is every unfinished status together; the others are single statuses
 const FILTERS = [
   { key: "", label: "All" },
   { key: "active", label: "Active" },
@@ -23,29 +26,18 @@ const FILTERS = [
 export default function AdminBookings() {
   const { params } = useRoute();
   const status = FILTERS.some((f) => f.key === params.get("status")) ? params.get("status") : "";
-  const [bookings, setBookings] = useState(null);
   const [query, setQuery] = useState("");
-  const [error, setError] = useState(null);
+  const search = useDebounced(query.trim());
+  const pages = usePages(
+    `/api/admin/bookings?${new URLSearchParams({ ...(status === "active" ? { active: "true" } : status && { status }), ...(search && { q: search }) })}`,
+    { size: 50 }
+  );
+  const { items: bookings, loading, error, setError, update: setBookings } = pages;
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(null);
 
-  useEffect(() => {
-    setBookings(null);
-    const serverStatus = status && status !== "active" ? `?status=${status}` : "";
-    api.get(`/api/admin/bookings${serverStatus}`).then(setBookings).catch((err) => setError(err.message));
-  }, [status]);
-
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase().replace(/^#/, "");
-    return (bookings || [])
-      .filter((b) => status !== "active" || ACTIVE_STATUSES.has(b.status))
-      .filter(
-        (b) =>
-          !q ||
-          String(b.id) === q ||
-          [b.customerName, b.technicianName, b.garage?.name, b.vehicle?.licensePlate].some((v) => v && v.toLowerCase().includes(q))
-      );
-  }, [bookings, status, query]);
+  // one just cancelled leaves the "Active" list
+  const shown = bookings.filter((b) => (status === "active" ? ACTIVE_STATUSES.has(b.status) : !status || b.status === status));
 
   const cancel = async (b) => {
     setBusy(b.id);
@@ -62,10 +54,10 @@ export default function AdminBookings() {
   };
 
   return html`
-    <${Layout} title="Bookings" subtitle=${bookings ? `${shown.length} shown · newest first` : undefined}>
+    <${Layout} title="Bookings" subtitle=${loading ? undefined : `${shown.length}${pages.hasMore ? "+" : ""} shown · newest first`}>
       <div className="field field-icon" style=${{ marginBottom: 12 }}>
         <span className="field-icon-glyph"><${Icon} name="search" size=${17} /></span>
-        <input aria-label="Search bookings" value=${query} onInput=${(e) => setQuery(e.target.value)} placeholder="Booking #, customer, technician, garage, plate" />
+        <input aria-label="Search bookings" value=${query} onInput=${(e) => setQuery(e.target.value)} placeholder="#12, customer, technician, garage or number plate" />
       </div>
       <div className="chips" role="tablist" aria-label="Filter by status">
         ${FILTERS.map(
@@ -75,8 +67,8 @@ export default function AdminBookings() {
 
       <${Alert} onClose=${() => setError(null)}>${error}<//>
       <${Alert} tone="success" onClose=${() => setNotice(null)}>${notice}<//>
-      ${!bookings && !error && html`<${SkeletonList} count=${4} />`}
-      ${bookings && shown.length === 0 && html`<div className="card"><${EmptyState} icon="receipt" title="No bookings here" subtitle=${query ? "Try a different search." : "Nothing with this status."} /></div>`}
+      ${loading && html`<${SkeletonList} count=${4} />`}
+      ${!loading && !error && shown.length === 0 && html`<div className="card"><${EmptyState} icon="receipt" title="No bookings here" subtitle=${query ? "Try a different search." : "Nothing with this status."} /></div>`}
 
       ${shown.map(
         (b) => html`
@@ -105,6 +97,7 @@ export default function AdminBookings() {
           </div>
         `
       )}
+      <${LoadMore} pages=${pages} />
     <//>
   `;
 }

@@ -4,12 +4,13 @@ import com.example.Garage.Brand;
 import com.example.Garage.Dto.AdminGarageResponse;
 import com.example.Garage.Dto.AdminStatsResponse;
 import com.example.Garage.Dto.AdminUserResponse;
+import com.example.Garage.Dto.PageOf;
 import com.example.Garage.Model.*;
 import com.example.Garage.Repository.*;
 import com.example.Garage.exception.BadRequestException;
 import com.example.Garage.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,7 +27,7 @@ import java.util.stream.Collectors;
 public class AdminService {
 
     static final Set<BookingStatus> FINISHED = EnumSet.of(BookingStatus.COMPLETED, BookingStatus.RATED);
-    private static final int MAX_USERS = 500;
+    private static final int PAGE_SIZE = 50;
 
     private final UserRepository userRepository;
     private final GarageRepo garageRepo;
@@ -54,9 +55,8 @@ public class AdminService {
                 userRepository.countByCreatedAtAfter(now.minusDays(7)));
 
         long garageTotal = garageRepo.count();
-        long pricedGarages = garageServicePriceRepo.countByGarage().size();
         var garages = new AdminStatsResponse.Garages(garageTotal, garageRepo.countBySuspendedTrue(),
-                Math.max(0, garageTotal - pricedGarages), garageMemberRepo.count());
+                garageServicePriceRepo.countGaragesWithoutPrices(), garageMemberRepo.count());
 
         Map<String, Long> byStatus = new LinkedHashMap<>();
         for (BookingStatus s : BookingStatus.values()) byStatus.put(s.name(), 0L);
@@ -75,8 +75,7 @@ public class AdminService {
 
         LocalDate today = LocalDate.now();
         LocalDate firstDay = today.minusDays(6);
-        Map<LocalDate, Long> perDay = bookingRepo.createdAtSince(firstDay.atStartOfDay()).stream()
-                .collect(Collectors.groupingBy(LocalDateTime::toLocalDate, Collectors.counting()));
+        Map<LocalDate, Long> perDay = toCountMap(bookingRepo.countPerDaySince(firstDay.atStartOfDay()), r -> (LocalDate) r[0]);
         List<AdminStatsResponse.DayCount> last7Days = new ArrayList<>();
         for (LocalDate d = firstDay; !d.isAfter(today); d = d.plusDays(1)) {
             last7Days.add(new AdminStatsResponse.DayCount(d, perDay.getOrDefault(d, 0L)));
@@ -87,21 +86,22 @@ public class AdminService {
 
     // ---------------------------------------------------------------- users
 
+    /** Newest first. enabled: null for both; role: null or blank for any; q matches username, email or phone. */
     @Transactional(readOnly = true)
-    public List<AdminUserResponse> users(String query, String role) {
-        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        Map<Long, List<Garage>> garagesByOwner = garageRepo.findAll().stream()
-                .filter(g -> g.getOwnerUserId() != null)
-                .collect(Collectors.groupingBy(Garage::getOwnerUserId));
-        Map<Long, GarageMember> memberByUser = garageMemberRepo.findAll().stream()
-                .collect(Collectors.toMap(GarageMember::getUserId, Function.identity(), (a, b) -> a));
+    public PageOf<AdminUserResponse> users(String query, String role, Boolean enabled, Long before, Integer size) {
+        int limit = PageOf.size(size, PAGE_SIZE);
+        PageOf<User> page = PageOf.of(userRepository.adminPage(PageOf.cursor(before),
+                enabled == null ? List.of(true, false) : List.of(enabled),
+                role == null ? "" : role.trim().toUpperCase(Locale.ROOT), GarageSearchService.like(query), Limit.of(limit + 1)), limit);
 
-        return userRepository.findAll(Sort.by(Sort.Direction.DESC, "id")).stream()
-                .filter(u -> role == null || role.isBlank() || hasRole(u, role))
-                .filter(u -> q.isEmpty() || contains(u.getUsername(), q) || contains(u.getEmail(), q) || contains(u.getPhone(), q))
-                .limit(MAX_USERS)
+        List<Long> ids = page.items().stream().map(User::getId).toList();
+        Map<Long, List<Garage>> garagesByOwner = ids.isEmpty() ? Map.of() : garageRepo.findByOwnerUserIdIn(ids).stream()
+                .collect(Collectors.groupingBy(Garage::getOwnerUserId));
+        Map<Long, GarageMember> memberByUser = ids.isEmpty() ? Map.of() : garageMemberRepo.findByUserIdIn(ids).stream()
+                .collect(Collectors.toMap(GarageMember::getUserId, Function.identity(), (a, b) -> a));
+        return new PageOf<>(page.items().stream()
                 .map(u -> toUserResponse(u, garagesByOwner.get(u.getId()), memberByUser.get(u.getId())))
-                .collect(Collectors.toList());
+                .toList(), page.hasMore());
     }
 
     public AdminUserResponse setUserEnabled(Long userId, boolean enabled, Long currentAdminId) {
@@ -126,12 +126,14 @@ public class AdminService {
 
     // ---------------------------------------------------------------- garages
 
+    /** Newest first. suspended: null for both; unpriced: only garages without prices; q matches name, address or owner. */
     @Transactional(readOnly = true)
-    public List<AdminGarageResponse> garages() {
-        GarageCounts counts = garageCounts();
-        return garageRepo.findAll(Sort.by(Sort.Direction.DESC, "id")).stream()
-                .map(g -> toGarageResponse(g, counts))
-                .collect(Collectors.toList());
+    public PageOf<AdminGarageResponse> garages(String query, Boolean suspended, boolean unpriced, Long before, Integer size) {
+        int limit = PageOf.size(size, PAGE_SIZE);
+        PageOf<Garage> page = PageOf.of(garageRepo.adminPage(PageOf.cursor(before),
+                suspended == null ? List.of(true, false) : List.of(suspended), unpriced, GarageSearchService.like(query), Limit.of(limit + 1)), limit);
+        GarageCounts counts = garageCounts(page.items());
+        return new PageOf<>(page.items().stream().map(g -> toGarageResponse(g, counts)).toList(), page.hasMore());
     }
 
     public AdminGarageResponse setGarageSuspended(Long garageId, boolean suspended) {
@@ -143,17 +145,27 @@ public class AdminService {
                     ? garage.getName() + " was suspended by " + Brand.SUPPORT + ". It's hidden from search and can't take new bookings. Contact support to resolve this."
                     : garage.getName() + " is active again and visible to customers.", null);
         }
-        return toGarageResponse(garage, garageCounts());
+        return toGarageResponse(garage, garageCounts(List.of(garage)));
     }
 
     // ---------------------------------------------------------------- bookings
 
+    /** Newest first. q matches a booking number ("#12" for exactly that one), customer, technician, garage or number plate. */
     @Transactional(readOnly = true)
-    public List<Booking> bookings(BookingStatus status) {
-        List<Booking> list = status == null
-                ? bookingRepo.findTop300ByOrderByIdDesc()
-                : bookingRepo.findTop300ByStatusOrderByIdDesc(status);
-        return bookingContactEnricher.enrich(list);
+    public PageOf<Booking> bookings(BookingStatus status, boolean activeOnly, String query, Long before, Integer size) {
+        int limit = PageOf.size(size, PAGE_SIZE);
+        Set<BookingStatus> statuses = status != null ? EnumSet.of(status)
+                : activeOnly ? BookingService.ACTIVE_STATUSES : EnumSet.allOf(BookingStatus.class);
+        String q = query == null ? "" : query.trim();
+        if (q.matches("#\\d{1,18}")) { // "#12": exactly that booking
+            List<Booking> one = bookingRepo.findById(Long.parseLong(q.substring(1))).filter(b -> statuses.contains(b.getStatus())).map(List::of).orElse(List.of());
+            return new PageOf<>(bookingContactEnricher.enrich(one), false);
+        }
+        List<Booking> rows = q.isEmpty()
+                ? bookingRepo.findByStatusInAndIdLessThanOrderByIdDesc(statuses, PageOf.cursor(before), Limit.of(limit + 1))
+                : bookingRepo.adminSearch(statuses, PageOf.cursor(before), q.matches("\\d{1,18}") ? Long.parseLong(q) : -1, GarageSearchService.like(q), Limit.of(limit + 1));
+        PageOf<Booking> page = PageOf.of(rows, limit);
+        return new PageOf<>(bookingContactEnricher.enrich(page.items()), page.hasMore());
     }
 
     public Booking cancelBooking(Long bookingId) {
@@ -163,20 +175,22 @@ public class AdminService {
     // ---------------------------------------------------------------- helpers
 
     private record GarageCounts(Map<Long, Long> technicians, Map<Long, Long> prices, Map<Long, Map<BookingStatus, Long>> bookings,
-                                Map<Long, User> owners) {}
+                                Map<Long, UserRepository.Contact> owners) {}
 
-    private GarageCounts garageCounts() {
-        Map<Long, Long> technicians = garageMemberRepo.findAll().stream()
-                .filter(m -> m.getGarage() != null)
-                .collect(Collectors.groupingBy(m -> m.getGarage().getId(), Collectors.counting()));
-        Map<Long, Long> prices = toCountMap(garageServicePriceRepo.countByGarage(), r -> (Long) r[0]);
+    /** Counts for just these garages, in one query each. */
+    private GarageCounts garageCounts(List<Garage> garages) {
+        if (garages.isEmpty()) return new GarageCounts(Map.of(), Map.of(), Map.of(), Map.of());
+        List<Long> ids = garages.stream().map(Garage::getId).toList();
         Map<Long, Map<BookingStatus, Long>> bookings = new HashMap<>();
-        for (Object[] row : bookingRepo.countByGarageAndStatus()) {
-            if (row[0] == null || row[1] == null) continue;
+        for (Object[] row : bookingRepo.countByGarageAndStatus(ids)) {
+            if (row[1] == null) continue;
             bookings.computeIfAbsent((Long) row[0], k -> new EnumMap<>(BookingStatus.class)).put((BookingStatus) row[1], (Long) row[2]);
         }
-        Map<Long, User> owners = userRepository.findAll().stream().collect(Collectors.toMap(User::getId, Function.identity()));
-        return new GarageCounts(technicians, prices, bookings, owners);
+        Set<Long> ownerIds = garages.stream().map(Garage::getOwnerUserId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, UserRepository.Contact> owners = ownerIds.isEmpty() ? Map.of() : userRepository.findContacts(ownerIds).stream()
+                .collect(Collectors.toMap(UserRepository.Contact::getId, Function.identity()));
+        return new GarageCounts(toCountMap(garageMemberRepo.countByGarage(ids), r -> (Long) r[0]),
+                toCountMap(garageServicePriceRepo.countByGarage(ids), r -> (Long) r[0]), bookings, owners);
     }
 
     private AdminGarageResponse toGarageResponse(Garage g, GarageCounts c) {
@@ -184,7 +198,7 @@ public class AdminService {
         long total = b.values().stream().mapToLong(Long::longValue).sum();
         long active = BookingService.ACTIVE_STATUSES.stream().mapToLong(s -> b.getOrDefault(s, 0L)).sum();
         long done = FINISHED.stream().mapToLong(s -> b.getOrDefault(s, 0L)).sum();
-        User owner = g.getOwnerUserId() == null ? null : c.owners().get(g.getOwnerUserId());
+        UserRepository.Contact owner = g.getOwnerUserId() == null ? null : c.owners().get(g.getOwnerUserId());
         return new AdminGarageResponse(g.getId(), g.getName(), g.getAddress(), g.getOwnerUserId(),
                 owner == null ? null : owner.getUsername(), owner == null ? null : owner.getPhone(),
                 c.technicians().getOrDefault(g.getId(), 0L), c.prices().getOrDefault(g.getId(), 0L),
@@ -203,14 +217,6 @@ public class AdminService {
         }
         return new AdminUserResponse(u.getId(), u.getUsername(), u.getEmail(), u.getPhone(), roles, u.isEnabled(),
                 u.getCreatedAt(), u.getLastLoginAt(), details.isEmpty() ? null : String.join(" · ", details));
-    }
-
-    private static boolean hasRole(User u, String role) {
-        return u.getRoles().stream().anyMatch(r -> r.getName().equalsIgnoreCase(role));
-    }
-
-    private static boolean contains(String value, String q) {
-        return value != null && value.toLowerCase(Locale.ROOT).contains(q);
     }
 
     private static <K> Map<K, Long> toCountMap(List<Object[]> rows, Function<Object[], K> key) {

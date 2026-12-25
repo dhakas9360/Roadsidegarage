@@ -25,12 +25,22 @@ public class JobController {
     private final JobService jobService;
     private final CurrentUserService currentUserService;
     private final BookingContactEnricher contactEnricher;
+    private final com.example.Garage.service.BookingListService bookingLists;
 
+    /** All active jobs plus the newest finished ones; ?before=<id> continues through the finished ones. */
     @GetMapping("/assigned")
     @PreAuthorize("hasAuthority('ROLE_GARAGE_MEMBER')")
-    public ResponseEntity<List<Booking>> myAssignedJobs() {
+    public ResponseEntity<List<Booking>> myAssignedJobs(@RequestParam(required = false) Long before,
+                                                        @RequestParam(required = false) Integer size) {
         var technician = jobService.getTechnicianForUser(currentUserService.getCurrentUserId());
-        return ResponseEntity.ok(contactEnricher.enrich(bookingRepo.findByAssignedMember(technician)));
+        return bookingLists.ofTechnician(technician.getId(), before, size).toResponse();
+    }
+
+    @GetMapping("/summary")
+    @PreAuthorize("hasAuthority('ROLE_GARAGE_MEMBER')")
+    public com.example.Garage.Dto.BookingSummary mySummary() {
+        var technician = jobService.getTechnicianForUser(currentUserService.getCurrentUserId());
+        return com.example.Garage.Dto.BookingSummary.of(bookingRepo.summaryOfTechnician(technician.getId()), null);
     }
 
     /** ASSIGNED -> EN_ROUTE ("I'm on my way"); the customer can then track the technician live. */

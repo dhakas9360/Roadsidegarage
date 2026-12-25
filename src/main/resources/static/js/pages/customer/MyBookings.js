@@ -11,6 +11,8 @@ import { navigate } from "../../router.js";
 import { ACTIVE_STATUSES, TRACKABLE_STATUSES, humanize, money, friendlyDate, poll } from "../../lib/format.js";
 import TrackingMap from "../../components/TrackingMap.js";
 import { useLive } from "../../live.js";
+import usePages from "../../lib/usePages.js";
+import LoadMore from "../../components/LoadMore.js";
 
 const FILTERS = [
   { key: "active", label: "Active" },
@@ -46,21 +48,12 @@ function CompletionCode({ code, status }) {
 }
 
 export default function MyBookings() {
-  const [bookings, setBookings] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const pages = usePages("/api/bookings/my", { isPaged: (b) => !ACTIVE_STATUSES.has(b.status) });
+  const { items: bookings, loading, error, setError, reload: load } = pages;
   const [busyId, setBusyId] = useState(null);
   const [filter, setFilter] = useState(null);
 
-  const load = () =>
-    api
-      .get("/api/bookings/my")
-      .then((data) => setBookings(data.sort((a, b) => b.id - a.id)))
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-
   useEffect(() => {
-    load();
     // the live stream refreshes instantly; this slow poll is only a safety net
     return poll(load, 60000);
   }, []);
@@ -159,6 +152,7 @@ export default function MyBookings() {
           </article>
         `
       )}
+      ${effectiveFilter !== "active" && html`<${LoadMore} pages=${pages} />`}
     <//>
   `;
 }
