@@ -159,14 +159,11 @@ The static frontend (`src/main/resources/static/js/`) is a small SPA with no bun
 - Notifications: unread badge, list, mark read/all read — pushed live over Server-Sent Events
 
 ### 🚗 Customer
-- Describe an issue in free text + **AI-suggested fault type** (optional, Groq by default)
-- Icon-based fault-type and vehicle pickers
-- Location via GPS or typed address (geocoded client-side via OpenStreetMap Nominatim), remembers last location
-- Live "N garages within X km" badge before searching
-- Search radius control
-- Active-booking banner (avoids duplicate searches while a job is in progress)
-- "Book again" one-tap rebook from the last completed job
-- SOS shortcut — instant widest-radius search using current GPS location
+- **Get help**, one question per screen: what's wrong, which vehicle (skipped with only one), where you are. Each step has its own address, so the phone's back button goes back one question
+- "I'm not sure": describe the problem in free text and confirm the **AI-suggested fault type** (Groq by default)
+- Location via GPS, typed address (OpenStreetMap Nominatim) or the last place used, shown by name
+- **Garages on a map** with their price for this job; drag the blue dot to correct the spot, tap a price for the garage's details, **directions** (Google Maps) or booking. Looks within 50 km, then 100 km if nobody closer can do the job
+- Says early when a vehicle already has an active booking, and links to tracking it
 - Nearby garage search sorted by distance, with fault×vehicle-specific pricing and ratings
 - Place a booking — the backend **auto-assigns the best available technician** by rating, skipping technicians already at the concurrent-job cap (`MAX_ACTIVE_JOBS_PER_TECHNICIAN`, default 3); falls back to "unassigned" if none free
 - **Auto-dispatch queue** — unassigned bookings are handed out automatically (oldest first) the moment a technician is approved, comes back online, completes a job, or has a job cancelled; the owner no longer has to press "retry"

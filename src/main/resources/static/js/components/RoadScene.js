@@ -3,9 +3,9 @@ import html from "../lib/html.js";
 /**
  * The front page picture: a car breaks down, the mechanic arrives by scooter, fixes it, both drive off.
  * All movement is CSS (see "Road scene" in styles.css); without animation it rests on the mechanic
- * having arrived. once: just the arrival, for pages people open every day.
+ * having arrived.
  */
-export default function RoadScene({ once }) {
+export default function RoadScene() {
   const wheel = (cx, cy, r, cls) => html`
     <g className=${cls} style=${{ transformOrigin: `${cx}px ${cy}px` }}>
       <circle cx=${cx} cy=${cy} r=${r} className="rs-tyre" />
@@ -14,7 +14,7 @@ export default function RoadScene({ once }) {
     </g>
   `;
   return html`
-    <svg className=${`road-scene ${once ? "once" : ""}`} viewBox="0 0 640 214" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A mechanic on a scooter reaches a broken-down car and gets it going again">
+    <svg className="road-scene" viewBox="0 0 640 214" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A mechanic on a scooter reaches a broken-down car and gets it going again">
       <circle className="rs-sun" cx="452" cy="112" r="62" />
       <path className="rs-far" d="M0 184V140h34v-12h10q0-16 15-16t15 16h10v12h52v-20h12q0-20 20-20t20 20h12v20h70v-8h60v14h70v-22h10q0-14 13-14t13 14h10v22h54v-26h12q0-20 20-20t20 20h12v26h46v-10h80v46z" />
       <path className="rs-near" d="M0 184v-14q50-22 110-8t120-6 130 10 120-10 160 6v22z" />

@@ -8,7 +8,7 @@ import Register from "./pages/Register.js";
 import Notifications from "./pages/Notifications.js";
 import Profile from "./pages/Profile.js";
 
-import Home from "./pages/customer/Home.js";
+import GetHelp from "./pages/customer/GetHelp.js";
 import GarageResults from "./pages/customer/GarageResults.js";
 import Vehicles from "./pages/customer/Vehicles.js";
 import MyBookings from "./pages/customer/MyBookings.js";
@@ -32,7 +32,7 @@ const PROTECTED_ROUTES = {
   "/profile": { role: null, Component: Profile },
   "/settings": { role: null, Component: Profile },
 
-  "/customer/home": { role: "ROLE_USER", Component: Home },
+  "/customer/home": { role: "ROLE_USER", Component: GetHelp },
   "/customer/results": { role: "ROLE_USER", Component: GarageResults },
   "/customer/vehicles": { role: "ROLE_USER", Component: Vehicles },
   "/customer/bookings": { role: "ROLE_USER", Component: MyBookings },

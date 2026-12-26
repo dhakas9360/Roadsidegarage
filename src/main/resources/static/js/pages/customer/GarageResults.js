@@ -7,7 +7,8 @@ import { RatingStars } from "../../components/RatingStars.js";
 import { SkeletonList, EmptyState } from "../../components/Spinner.js";
 import { api } from "../../api.js";
 import { useRoute, navigate } from "../../router.js";
-import { localDate, money, humanize } from "../../lib/format.js";
+import { localDate, mapsLink, money, humanize } from "../../lib/format.js";
+import { addressHint, forgetAnswers } from "./gethelp/useGetHelp.js";
 
 const SORTS = [
   { key: "distance", label: "Nearest" },
@@ -30,12 +31,13 @@ export default function GarageResults() {
   const [error, setError] = useState(null);
   // roadside help is usually needed right now, so default to (and allow) today
   const [date, setDate] = useState(localDate(0));
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = useState(() => addressHint(params.get("lat"), params.get("lng")));
   const [addressTouched, setAddressTouched] = useState(false);
   const [bookingId, setBookingId] = useState(null);
   const [sort, setSort] = useState("distance");
 
   const radiusKm = params.get("radiusKm");
+  const pickedId = Number(params.get("garageId")); // chosen on the map: listed first
 
   useEffect(() => {
     const query = new URLSearchParams({
@@ -84,6 +86,7 @@ export default function GarageResults() {
         serviceLatitude: params.get("lat") ? Number(params.get("lat")) : null,
         serviceLongitude: params.get("lng") ? Number(params.get("lng")) : null,
       });
+      forgetAnswers();
       navigate("/customer/bookings");
     } catch (err) {
       setError(err.message);
@@ -93,11 +96,11 @@ export default function GarageResults() {
     }
   };
 
-  const sorted = [...garages].sort(SORTERS[sort]);
+  const sorted = [...garages].sort((a, b) => (b.garage.id === pickedId) - (a.garage.id === pickedId) || SORTERS[sort](a, b));
   const cheapest = garages.length ? Math.min(...garages.map((g) => g.price ?? Infinity)) : null;
 
   return html`
-    <${Layout} title="Nearby garages" subtitle=${faultName ? `${faultName} · within ${radiusKm} km` : undefined} back="/customer/home">
+    <${Layout} title="Nearby garages" subtitle=${faultName ? `${faultName} · within ${radiusKm} km` : undefined} back="/customer/home?step=place">
       <${Alert} onClose=${() => setError(null)}>${error}<//>
 
       <div className="card">
@@ -126,7 +129,7 @@ export default function GarageResults() {
             onBlur=${() => setAddressTouched(true)}
             onChange=${(e) => setAddress(e.target.value)}
           />
-          <p className="hint">Landmarks help the technician find you faster.</p>
+          <p className="hint">Add a house number or landmark so the technician finds you faster.</p>
         </div>
       </div>
 
@@ -183,6 +186,7 @@ export default function GarageResults() {
               <div style=${{ minWidth: 0 }}>
                 <p className="card-title">${g.garage.name}</p>
                 <p className="card-sub">${g.garage.address}</p>
+                ${g.garage.id === pickedId && html`<span className="badge badge-accent" style=${{ marginTop: 6 }}>You picked this one</span>`}
               </div>
               <div style=${{ textAlign: "right", flexShrink: 0 }}>
                 <div className="price">${money(g.price)}</div>
@@ -190,7 +194,10 @@ export default function GarageResults() {
               </div>
             </div>
             <div className="meta-list">
-              <span className="meta"><${Icon} name="navigate" size=${15} /> ${g.distanceKm.toFixed(1)} km away</span>
+              <span className="meta">
+                <${Icon} name="navigate" size=${15} /> ${g.distanceKm.toFixed(1)} km away
+                <a className="meta-link" href=${mapsLink(g.garage.latitude, g.garage.longitude)} target="_blank" rel="noopener" aria-label=${`Directions to ${g.garage.name}`}>Directions</a>
+              </span>
               <span className="meta"><${RatingStars} value=${g.garage.rating} count=${g.garage.ratingCount || 0} /></span>
             </div>
             <div className="card-footer">
