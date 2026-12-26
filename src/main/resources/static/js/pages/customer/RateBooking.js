@@ -7,10 +7,12 @@ import { api } from "../../api.js";
 import { useRoute, navigate } from "../../router.js";
 
 const QUICK_TAGS = ["Arrived quickly", "Friendly", "Fixed it right", "Fair price"];
+const TOW_TAGS = ["Arrived quickly", "Friendly", "Careful with my car", "Good garage tip"];
 
 export default function RateBooking() {
   const { params } = useRoute();
   const id = params.get("id");
+  const tow = params.get("tow") === "1";
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
   const [error, setError] = useState(null);
@@ -37,12 +39,12 @@ export default function RateBooking() {
       <${Alert} onClose=${() => setError(null)}>${error}<//>
       <form className="card" onSubmit=${submit}>
         <div style=${{ textAlign: "center" }}>
-          <div className="card-title" style=${{ fontSize: 18 }}>How was the fix?</div>
-          <p className="card-sub">Your rating helps the best technicians get more jobs.</p>
+          <div className="card-title" style=${{ fontSize: 18 }}>${tow ? "How was the tow?" : "How was the fix?"}</div>
+          <p className="card-sub">Your rating helps the ${tow ? "best drivers" : "best technicians"} get more jobs.</p>
           <${StarPicker} value=${rating} onChange=${setRating} />
         </div>
         <div className="chips" style=${{ flexWrap: "wrap", justifyContent: "center", margin: "6px 0 14px" }}>
-          ${QUICK_TAGS.map((t) => html`<button key=${t} type="button" className="chip" onClick=${() => addTag(t)}>+ ${t}</button>`)}
+          ${(tow ? TOW_TAGS : QUICK_TAGS).map((t) => html`<button key=${t} type="button" className="chip" onClick=${() => addTag(t)}>+ ${t}</button>`)}
         </div>
         <div className="field">
           <label htmlFor="rate-comment">Comment <span className="muted">(optional)</span></label>

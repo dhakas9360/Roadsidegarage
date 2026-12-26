@@ -26,8 +26,11 @@ function pinIcon(kind) {
 /**
  * Live map + ETA for a booking whose technician is on the way or on site.
  * Loads /api/bookings/{id}/tracking, then follows "location" events from the live stream.
+ * For a tow it follows the truck: first to the customer, then to the garage.
  */
-export default function TrackingMap({ bookingId, status, compact }) {
+export default function TrackingMap({ booking, compact }) {
+  const { id: bookingId, status, tow } = booking;
+  const loaded = Boolean(tow?.loadedAt);
   const [track, setTrack] = useState(null);
   const [error, setError] = useState(null);
   const [, setTick] = useState(0);
@@ -48,7 +51,7 @@ export default function TrackingMap({ bookingId, status, compact }) {
 
   useEffect(() => {
     load();
-  }, [bookingId, status]);
+  }, [bookingId, status, loaded]);
 
   // live position pushes; also refresh on (re)connect
   useLive(["location"], (data, type) => {
@@ -97,9 +100,10 @@ export default function TrackingMap({ bookingId, status, compact }) {
     const home = track.serviceLatitude != null ? [track.serviceLatitude, track.serviceLongitude] : null;
     const tech = track.technicianLatitude != null ? [track.technicianLatitude, track.technicianLongitude] : null;
 
-    if (home && !homeMarker.current) homeMarker.current = L.marker(home, { icon: pinIcon("home"), title: "You" }).addTo(map.current);
+    if (home && !homeMarker.current) homeMarker.current = L.marker(home, { icon: pinIcon("home") }).addTo(map.current);
+    else if (home) homeMarker.current.setLatLng(home);
     if (tech) {
-      if (!techMarker.current) techMarker.current = L.marker(tech, { icon: pinIcon("tech"), title: "Technician" }).addTo(map.current);
+      if (!techMarker.current) techMarker.current = L.marker(tech, { icon: pinIcon("tech"), title: tow ? "Tow truck" : "Technician" }).addTo(map.current);
       else techMarker.current.setLatLng(tech);
     }
 
@@ -115,14 +119,16 @@ export default function TrackingMap({ bookingId, status, compact }) {
   if (error) return html`<div className="alert alert-warning" style=${{ marginTop: 12, marginBottom: 0 }}><span className="alert-text">${error}</span></div>`;
 
   const hasTech = track?.technicianLatitude != null;
-  const onSite = (track?.status || status) === "IN_PROGRESS";
+  const onSite = (track?.status || status) === "IN_PROGRESS" && !track?.towingTo;
+  const who = tow ? "tow truck" : "technician";
 
   let headline;
   if (!track) headline = "Loading live location…";
-  else if (onSite) headline = "Your technician is on site";
-  else if (!hasTech) headline = "Waiting for the technician's location…";
+  else if (onSite) headline = tow ? "Your tow truck is with your vehicle" : "Your technician is on site";
+  else if (!hasTech) headline = `Waiting for the ${who}'s location…`;
+  else if (track.towingTo) headline = `At ${track.towingTo} in about ${track.etaMinutes} min`;
   else if (track.etaMinutes != null) headline = `Arriving in about ${track.etaMinutes} min`;
-  else headline = "Technician is on the way";
+  else headline = `Your ${who} is on the way`;
 
   return html`
     <div className="track-card">
@@ -131,14 +137,14 @@ export default function TrackingMap({ bookingId, status, compact }) {
         <div style=${{ minWidth: 0, flex: 1 }}>
           <div className="track-title">${headline}</div>
           <div className="track-sub">
-            ${hasTech && track.distanceKm != null ? `${track.distanceKm} km away · ` : ""}
+            ${hasTech && track.distanceKm != null ? `${track.distanceKm} km ${track.towingTo ? "to go" : "away"} · ` : ""}
             ${hasTech ? (track.stale ? `last seen ${agoText(track.locationUpdatedAt)}` : `updated ${agoText(track.locationUpdatedAt)}`) : "The map appears when they share their GPS"}
           </div>
         </div>
         <${Icon} name="navigate" size=${18} />
       </div>
       ${window.L
-        ? html`<div ref=${mapEl} className=${`track-map ${compact ? "compact" : ""}`} role="img" aria-label="Map showing the technician and your location"></div>`
+        ? html`<div ref=${mapEl} className=${`track-map ${compact ? "compact" : ""}`} role="img" aria-label="Live map"></div>`
         : html`<p className="hint">Map unavailable (couldn't load the map library).</p>`}
     </div>
   `;

@@ -5,6 +5,7 @@ import com.example.Garage.Model.Booking;
 import com.example.Garage.Model.BookingStatus;
 import com.example.Garage.Model.Garage;
 import com.example.Garage.Model.GarageMember;
+import com.example.Garage.Model.Tow;
 import com.example.Garage.Repository.BookingRepo;
 import com.example.Garage.Repository.GarageMemberRepo;
 import com.example.Garage.Repository.GarageRepo;
@@ -61,9 +62,13 @@ public class JobService {
     }
 
     private static String faultLabel(Booking booking) {
-        return booking.getFaultType().getName().replace("_", " ").toLowerCase();
+        return booking.jobLabel();
     }
 
+    /** On the way to the customer, or with the customer's vehicle on the truck. */
+    private static boolean isDriving(Booking booking) {
+        return booking.getStatus() == BookingStatus.EN_ROUTE || (booking.getTow() != null && booking.getTow().getLoadedAt() != null);
+    }
     /** ASSIGNED -> EN_ROUTE: the technician has set off; the customer can now follow them live. */
     public Booking departJob(Long bookingId, Long technicianUserId) {
         locks.lockGarageOfTechnician(technicianUserId);
@@ -73,13 +78,16 @@ public class JobService {
         if (booking.getStatus() != BookingStatus.ASSIGNED) {
             throw new InvalidStateTransitionException("Only an ASSIGNED job can be started on the way (current status: " + booking.getStatus() + ")");
         }
-
+        if (booking.isAtGarage()) {
+            throw new InvalidStateTransitionException("The vehicle is already at the garage. You can start right away.");
+        }
         booking.setStatus(BookingStatus.EN_ROUTE);
         booking.setDepartedAt(LocalDateTime.now());
         ensureCompletionCode(booking);
         Booking saved = bookingRepo.save(booking);
         notificationService.notify(saved.getUserId(),
-                "Your technician is on the way for your " + faultLabel(saved) + ". Track them live in My bookings.",
+                saved.getTow() != null ? "Your tow truck is on the way. Track it live in My bookings."
+                        : "Your technician is on the way for your " + faultLabel(saved) + ". Track them live in My bookings.",
                 saved.getId());
         return saved;
     }
@@ -99,10 +107,18 @@ public class JobService {
         ensureCompletionCode(booking);
         Booking saved = bookingRepo.save(booking);
         notificationService.notify(saved.getUserId(),
-                "Your technician has arrived and started working on your " + faultLabel(saved)
-                        + ". When it's fixed, give them your completion code " + saved.getCompletionOtp() + ".",
-                saved.getId());
+                arrivedMessage(saved), saved.getId());
         return saved;
+    }
+
+    private static String arrivedMessage(Booking booking) {
+        String code = booking.getCompletionOtp();
+        if (booking.getTow() != null) {
+            return "Your tow truck has arrived. " + (booking.getTow().hasDestination() ? "It takes your vehicle to " + booking.getTow().getName() + "."
+                    : "The driver will look at your vehicle and suggest a garage.") + " When it's dropped off, give the driver your completion code " + code + ".";
+        }
+        return (booking.isAtGarage() ? booking.getGarage().getName() + " started working on your " : "Your technician has arrived and started working on your ")
+                + faultLabel(booking) + ". When it's fixed, give them your completion code " + code + ".";
     }
 
     /**
@@ -115,12 +131,15 @@ public class JobService {
     @Transactional(noRollbackFor = BadRequestException.class)
     public Booking completeJob(Long bookingId, Long technicianUserId, String code) {
         // completing races a customer cancel and auto-dispatch to this technician: take turns per garage
-        locks.lockGarageOfTechnician(technicianUserId);
+        locks.lockGaragesOfBooking(bookingId);
         GarageMember technician = getTechnicianForUser(technicianUserId);
         Booking booking = loadAssignedBooking(bookingId, technician);
-
         if (booking.getStatus() != BookingStatus.IN_PROGRESS) {
             throw new InvalidStateTransitionException("Only an IN_PROGRESS job can be completed (current status: " + booking.getStatus() + ")");
+        }
+        Tow tow = booking.getTow();
+        if (tow != null && tow.getLoadedAt() == null) {
+            throw new InvalidStateTransitionException("Load the vehicle and take it to its destination first");
         }
         ensureCompletionCode(booking);
 
@@ -153,8 +172,10 @@ public class JobService {
 
         Booking saved = bookingRepo.save(booking);
         notificationService.notify(saved.getUserId(),
-                "Your " + faultLabel(saved) + " job is complete! Please rate your technician.",
+                tow != null ? "Your vehicle is at " + tow.getName() + ". Towing is complete! Please rate your driver."
+                        : "Your " + faultLabel(saved) + " job is complete! Please rate your technician.",
                 saved.getId());
+        if (tow != null && tow.getGarage() != null) bookingService.startRepairAfterTow(saved);
         // technician has spare capacity again -> pick up any booking that was waiting for one
         bookingService.dispatchWaitingBookings(saved.getGarage().getId());
         return saved;
@@ -170,6 +191,7 @@ public class JobService {
 
         List<Booking> tracked = bookingRepo.findByAssignedMemberAndStatusIn(saved, TRACKABLE);
         for (Booking b : tracked) {
+            if (b.isAtGarage()) continue; // the vehicle is at the garage: nobody is waiting for them on a map
             TrackingResponse t = toTracking(b, saved);
             Map<String, Object> payload = new HashMap<>();
             payload.put("bookingId", b.getId());
@@ -192,7 +214,7 @@ public class JobService {
         if (!isCustomer && !isOwner) {
             throw new ForbiddenActionException("You cannot track this booking");
         }
-        if (!TRACKABLE.contains(booking.getStatus()) || booking.getAssignedMember() == null) {
+        if (!TRACKABLE.contains(booking.getStatus()) || booking.getAssignedMember() == null || booking.isAtGarage()) {
             throw new InvalidStateTransitionException("Live tracking is available once the technician is on the way (current status: " + booking.getStatus() + ")");
         }
         return toTracking(booking, booking.getAssignedMember());
@@ -208,17 +230,22 @@ public class JobService {
         Double techLat = reported ? technician.getLatitude() : null;
         Double techLng = reported ? technician.getLongitude() : null;
 
+        // where they're heading: the customer, or the garage once the vehicle is on the truck
+        Tow tow = booking.getTow();
+        boolean onTheTruck = tow != null && tow.getLoadedAt() != null;
+        Double toLat = onTheTruck ? tow.getLatitude() : booking.getServiceLatitude();
+        Double toLng = onTheTruck ? tow.getLongitude() : booking.getServiceLongitude();
         Double distance = null;
         Integer eta = null;
-        if (techLat != null && booking.getServiceLatitude() != null && booking.getServiceLongitude() != null) {
-            double km = GeoUtils.haversineKm(techLat, techLng, booking.getServiceLatitude(), booking.getServiceLongitude());
+        if (techLat != null && toLat != null && toLng != null) {
+            double km = GeoUtils.haversineKm(techLat, techLng, toLat, toLng);
             distance = Math.round(km * 10) / 10.0;
-            if (booking.getStatus() == BookingStatus.EN_ROUTE) eta = GeoUtils.etaMinutes(km);
+            if (isDriving(booking)) eta = GeoUtils.etaMinutes(km);
         }
         boolean stale = reported && technician.getLocationUpdatedAt().isBefore(LocalDateTime.now().minus(LOCATION_STALE_AFTER));
         return new TrackingResponse(booking.getId(), booking.getStatus(), techLat, techLng,
                 reported ? technician.getLocationUpdatedAt() : null,
-                booking.getServiceLatitude(), booking.getServiceLongitude(), distance, eta, stale);
+                toLat, toLng, distance, eta, stale, onTheTruck ? tow.getName() : null);
     }
 
     /** Bookings assigned before completion codes existed get one on their next transition. */

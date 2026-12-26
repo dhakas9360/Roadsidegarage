@@ -10,7 +10,7 @@ import { useRoute, navigate } from "../../router.js";
 import usePages from "../../lib/usePages.js";
 import useDebounced from "../../lib/useDebounced.js";
 import LoadMore from "../../components/LoadMore.js";
-import { ACTIVE_STATUSES, humanize, money, friendlyDate, timeAgo, FAULT_EMOJI } from "../../lib/format.js";
+import { ACTIVE_STATUSES, humanize, jobTitle, priceText, friendlyDate, timeAgo, FAULT_EMOJI } from "../../lib/format.js";
 
 // "active" is every unfinished status together; the others are single statuses
 const FILTERS = [
@@ -75,9 +75,9 @@ export default function AdminBookings() {
           <div key=${b.id} className="card fade-in">
             <div className="section-head">
               <p className="card-title">
-                ${FAULT_EMOJI[b.faultType?.name] || "🔧"} ${humanize(b.faultType?.name)} <span className="muted">#${b.id}</span>
+                ${b.tow ? html`<${Icon} name="truck" size=${17} className="inline-icon" />` : FAULT_EMOJI[b.faultType?.name] || "🔧"} ${jobTitle(b)} <span className="muted">#${b.id}</span>
               </p>
-              <${StatusBadge} status=${b.status} />
+              <${StatusBadge} booking=${b} />
             </div>
             <p className="card-sub ellipsis" style=${{ marginTop: 6 }}><${Icon} name="garage" size=${13} className="inline-icon" /> ${b.garage?.name || "—"}</p>
             <div className="detail-grid">
@@ -85,10 +85,12 @@ export default function AdminBookings() {
               <span className="muted">Technician</span><span>${b.technicianName || html`<span className="muted">Not assigned</span>`}${b.technicianPhone ? html` · <a href=${`tel:${b.technicianPhone}`}>${b.technicianPhone}</a>` : ""}</span>
               <span className="muted">Vehicle</span><span>${[b.vehicle?.model, b.vehicle?.licensePlate].filter(Boolean).join(" · ") || humanize(b.vehicle?.vehicleType?.name) || "—"}</span>
               <span className="muted">Where</span><span className="ellipsis">${b.serviceAddress || "—"}</span>
+              ${b.tow && html`<span className="muted">Going to</span><span className="ellipsis">${b.tow.name || "Not picked yet"}</span>`}
+              ${b.atGarage && html`<span className="muted">Towed in</span><span>Booking #${b.towedByBookingId}</span>`}
             </div>
             <div className="card-footer">
               <span className="muted">
-                <strong className="price-sm">${money(b.quotedPrice)}</strong> · for ${friendlyDate(b.appointmentDate)}${b.createdAt ? ` · booked ${timeAgo(b.createdAt)}` : ""}
+                <strong className="price-sm">${priceText(b)}</strong> · for ${friendlyDate(b.appointmentDate)}${b.createdAt ? ` · booked ${timeAgo(b.createdAt)}` : ""}
                 ${b.rating ? html`<br />Rated ${b.rating}/5${b.ratingComment ? `: “${b.ratingComment}”` : ""}` : null}
               </span>
               ${ACTIVE_STATUSES.has(b.status) &&

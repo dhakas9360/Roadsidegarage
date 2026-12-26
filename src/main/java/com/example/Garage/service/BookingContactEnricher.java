@@ -54,6 +54,20 @@ public class BookingContactEnricher {
         return bookings;
     }
 
+    /**
+     * For the tow driver only: the number of the garage they're taking a vehicle to (or waiting for an answer
+     * from), so they can call it. Only while the tow is active.
+     */
+    public void revealGaragePhones(List<Booking> jobs) {
+        List<Booking> tows = jobs.stream().filter(b -> b.getTow() != null && b.getTow().getGarage() != null
+                && BookingService.ACTIVE_STATUSES.contains(b.getStatus())).toList();
+        Map<Long, UserRepository.Contact> owners = contacts(tows.stream().map(b -> b.getTow().getGarage().getOwnerUserId()).toList());
+        for (Booking b : tows) {
+            UserRepository.Contact owner = owners.get(b.getTow().getGarage().getOwnerUserId());
+            if (owner != null) b.getTow().setGaragePhone(owner.getPhone());
+        }
+    }
+
     /** Same for a garage's team list. */
     public List<GarageMember> enrichMembers(List<GarageMember> members) {
         Map<Long, UserRepository.Contact> contacts = contacts(members.stream().map(GarageMember::getUserId).toList());

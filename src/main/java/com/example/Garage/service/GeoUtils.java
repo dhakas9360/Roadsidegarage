@@ -5,7 +5,7 @@ public final class GeoUtils {
 
     private static final double EARTH_RADIUS_KM = 6371.0;
     // Straight-line distance understates road distance; ~1.3 is a common rule of thumb in cities.
-    private static final double ROAD_FACTOR = 1.3;
+    public static final double ROAD_FACTOR = 1.3;
     // Conservative average urban driving speed for a service van/bike.
     private static final double AVG_SPEED_KMH = 25.0;
 

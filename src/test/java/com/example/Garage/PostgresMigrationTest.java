@@ -63,7 +63,7 @@ class PostgresMigrationTest {
             JdbcTemplate jdbc = new JdbcTemplate(pg.getPostgresDatabase());
 
             try (ConfigurableApplicationContext app = startApp(pg)) {
-                assertThat(history(jdbc)).extracting(r -> r.get("version")).containsExactly("1", "2", "3", "4");
+                assertThat(history(jdbc)).extracting(r -> r.get("version")).containsExactly("1", "2", "3", "4", "5");
                 assertThat(history(jdbc)).allMatch(r -> Boolean.TRUE.equals(r.get("success")));
 
                 assertThat(post(app, "/auth/register", "{\"username\":\"pgfresh\",\"email\":\"pgfresh@test.dev\","
@@ -75,7 +75,7 @@ class PostgresMigrationTest {
 
             // a restart (every deploy) applies nothing new
             try (ConfigurableApplicationContext app = startApp(pg)) {
-                assertThat(history(jdbc)).hasSize(4);
+                assertThat(history(jdbc)).hasSize(5);
             }
         }
     }
@@ -106,7 +106,7 @@ class PostgresMigrationTest {
 
             try (ConfigurableApplicationContext app = startApp(pg)) {
                 List<Map<String, Object>> history = history(jdbc);
-                assertThat(history).extracting(r -> r.get("version")).containsExactly("1", "2", "3", "4");
+                assertThat(history).extracting(r -> r.get("version")).containsExactly("1", "2", "3", "4", "5");
                 assertThat(history.get(0).get("type")).isEqualTo("BASELINE");
                 assertThat(history.get(1).get("type")).isEqualTo("SQL");
                 assertThat(history.get(1).get("success")).isEqualTo(true);
@@ -115,6 +115,9 @@ class PostgresMigrationTest {
                 assertThat(jdbc.queryForObject("select count(*) from users", Long.class)).isEqualTo(1);
                 assertThat(jdbc.queryForObject("select suspended from garages", Boolean.class)).isFalse();
                 assertThat(jdbc.queryForObject("select approved from garage_members", Boolean.class)).as("existing team members stay").isTrue();
+                assertThat(jdbc.queryForObject("select can_tow from garage_members", Boolean.class)).as("nobody drives a tow truck until the owner says so").isFalse();
+                assertThat(jdbc.queryForObject("select needs_tow from bookings", Boolean.class)).isFalse();
+                assertThat(jdbc.queryForObject("select count(*) from fault_types where workshop_only", Long.class)).isEqualTo(3);
                 assertThat(jdbc.queryForObject("select created_at from users", Object.class)).isNull();
 
                 // the existing account still signs in (and now has its sign-in recorded)

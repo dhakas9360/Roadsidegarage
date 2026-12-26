@@ -63,6 +63,20 @@ public class GarageTeamService {
         return saved;
     }
 
+    /** A new tow driver gets a waiting tow right away. Tows they already have stay theirs. */
+    public GarageMember setTowDriver(Long memberId, Long ownerId, boolean canTow) {
+        GarageMember member = loadForOwner(memberId, ownerId);
+        if (!member.isApproved()) throw new InvalidStateTransitionException("Approve this technician first");
+        if (member.isCanTow() == canTow) return member;
+        member.setCanTow(canTow);
+        GarageMember saved = garageMemberRepo.saveAndFlush(member);
+        if (canTow) {
+            notificationService.notify(member.getUserId(), "You can now get towing jobs at " + member.getGarage().getName() + ".", null);
+            bookingService.dispatchWaitingBookings(member.getGarage().getId());
+        }
+        return saved;
+    }
+
     public void decline(Long memberId, Long ownerId) {
         GarageMember member = loadForOwner(memberId, ownerId);
         deleteRequest(member);

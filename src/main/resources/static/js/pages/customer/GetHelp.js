@@ -11,9 +11,11 @@ import { FAULT_EMOJI, humanize, mapsLink, money } from "../../lib/format.js";
 import useGetHelp from "./gethelp/useGetHelp.js";
 import GarageMap from "./gethelp/GarageMap.js";
 import Milestones from "./gethelp/Milestones.js";
-import { ActiveBooking, DescribeIt, NoGarageNote, PlacePicker, SeeGarages, notReady, vehicleEmoji, vehicleLabel } from "./gethelp/parts.js";
+import PlaceSearch from "../../components/PlaceSearch.js";
+import { ActiveBooking, DescribeIt, NextForTowing, NoGarageNote, PlacePicker, SeeGarages, notReady, vehicleEmoji, vehicleLabel } from "./gethelp/parts.js";
 
 const HOME = "/customer/home";
+const NO_PINS = []; // the tow truck comes to you, so the map only has to show where you are
 const pathOf = (key) => (key === "problem" ? HOME : `${HOME}?step=${key}`);
 
 export default function GetHelp() {
@@ -25,20 +27,23 @@ export default function GetHelp() {
 /**
  * One question per screen: problem, vehicle, place (with the garages on a map). Each step has its own
  * address, so the phone's back button goes one question back. The vehicle question is skipped when
- * there's only one vehicle.
+ * there's only one vehicle. Towing asks one more: where to take it.
  */
 function Steps({ help }) {
   const { params } = useRoute();
-  const { fault, vehicle, vehicles, place } = help;
+  const { fault, towing, vehicle, vehicles, place } = help;
   const heading = useRef(null);
 
   const steps = [
-    { key: "problem", label: "Problem", answer: fault && humanize(fault.name) },
+    { key: "problem", label: "Problem", answer: towing ? "Towing" : fault && humanize(fault.name) },
     vehicles.length > 1 && { key: "vehicle", label: "Vehicle", answer: vehicle && vehicleLabel(vehicle) },
     { key: "place", label: "Place", answer: place?.name },
+    towing && { key: "drop", label: "Take it to" },
   ].filter(Boolean);
   const asked = steps.findIndex((s) => s.key === params.get("step"));
-  const at = fault && asked > 0 ? asked : 0;
+  const answered = fault || towing;
+  // the last question of a tow needs a place first
+  const at = !answered || asked < 0 ? 0 : steps[asked].key === "drop" && !(place && vehicle) ? asked - 1 : asked;
   const step = steps[at].key;
   const next = () => navigate(pathOf(steps[at + 1].key));
 
@@ -51,7 +56,7 @@ function Steps({ help }) {
     heading.current?.focus({ preventScroll: true });
   }, [step]);
 
-  const Question = { problem: ProblemStep, vehicle: VehicleStep, place: PlaceStep }[step];
+  const Question = { problem: ProblemStep, vehicle: VehicleStep, place: PlaceStep, drop: DropStep }[step];
   return html`
     <${Layout} title=${APP_NAME} back=${at > 0 ? pathOf(steps[at - 1].key) : undefined}>
       <${Milestones} steps=${steps} at=${at} onGo=${(key) => navigate(pathOf(key))} />
@@ -67,24 +72,29 @@ function ProblemStep({ help, heading, onNext }) {
     help.pickFault(faultId);
     onNext();
   };
+  const tow = () => {
+    help.pickTowing();
+    onNext();
+  };
   return html`
     <h2 ref=${heading} tabIndex="-1" className="gh-question">What's wrong?</h2>
     ${describing
       ? html`<${DescribeIt} faults=${help.faults} onClose=${() => setDescribing(false)} onAnswer=${answer} />`
       : html`
           <div className="gh-options">
-            ${help.faults.map(
+            ${help.faults.filter((f) => !f.workshopOnly).map(
               (f) => html`
                 <${Option}
                   key=${f.id}
                   emoji=${FAULT_EMOJI[f.name] || "🔧"}
                   title=${humanize(f.name)}
                   detail=${f.description}
-                  chosen=${f.id === help.fault?.id}
+                  chosen=${!help.towing && f.id === help.fault?.id}
                   onClick=${() => answer(f.id)}
                 />
               `
             )}
+            <${Option} icon="truck" title="It needs towing" detail="It can't be driven, or was in an accident" chosen=${help.towing} onClick=${tow} />
             <${Option} emoji="🤔" title="I'm not sure" detail="Describe it and we'll work it out" onClick=${() => setDescribing(true)} />
           </div>
         `}
@@ -116,7 +126,7 @@ function VehicleStep({ help, heading, onNext }) {
 }
 
 /** Where you are, then the garages around you with their prices: book one, or drive there yourself. */
-function PlaceStep({ help, heading }) {
+function PlaceStep({ help, heading, onNext }) {
   const { place, matches } = help;
   const [openId, setOpenId] = useState(null);
   const hasMap = Boolean(window.L); // no map when its files couldn't be downloaded
@@ -142,7 +152,7 @@ function PlaceStep({ help, heading }) {
     ${hasMap &&
     html`
       <div className="gh-map">
-        <${GarageMap} place=${place} garages=${matches.garages} openId=${open ? openId : null} onOpen=${setOpenId} onMove=${(lat, lng) => help.choosePlace({ lat, lng, name: null })} />
+        <${GarageMap} place=${place} garages=${help.towing ? NO_PINS : matches.garages} openId=${open ? openId : null} onOpen=${setOpenId} onMove=${(lat, lng) => help.choosePlace({ lat, lng, name: null })} />
         ${open &&
         html`
           <div className="gh-garage fade-in" role="status">
@@ -158,15 +168,30 @@ function PlaceStep({ help, heading }) {
     `}
 
     <${NoGarageNote} help=${help} />
-    ${hasMap && !open && help.canContinue && matches.garages.length > 0 && html`<p className="gh-tip">Tap a price to see that garage and get directions.</p>`}
+    ${hasMap && !open && !help.towing && help.canContinue && matches.garages.length > 0 && html`<p className="gh-tip">Tap a price to see that garage and get directions.</p>`}
     <div className="gh-next">
-      ${open
+      ${help.towing
+        ? html`<${NextForTowing} help=${help} onNext=${onNext} />`
+        : open
         ? html`
             <a className="btn btn-outline btn-lg" href=${mapsLink(open.garage.latitude, open.garage.longitude)} target="_blank" rel="noopener"><${Icon} name="navigate" size=${18} /><span>Directions</span></a>
             <${Button} type="button" size="lg" disabled=${!help.canContinue} onClick=${() => help.seeGarages(open.garage.id)}>Book, ${money(open.price)}<//>
           `
         : html`<${SeeGarages} help=${help} />`}
     </div>
+  `;
+}
+
+/** The last question for towing. "Not sure" comes first: the driver, who sees the vehicle, knows best. */
+function DropStep({ help, heading }) {
+  const [known, setKnown] = useState(false);
+  return html`
+    <h2 ref=${heading} tabIndex="-1" className="gh-question">Where should it go?</h2>
+    <div className="gh-options">
+      <${Option} icon="users" title="Not sure, let the driver suggest" detail="They look at it and know the right garage. You see the price and decide." onClick=${() => help.seeTowTrucks(null)} />
+      <${Option} icon="pin" title="I know where" detail="Home, or a garage you trust" chosen=${known} onClick=${() => setKnown(true)} />
+    </div>
+    ${known && html`<div className="fade-in"><${PlaceSearch} id="gh-drop" label="Search, then tap the right match" onPick=${help.seeTowTrucks} /></div>`}
   `;
 }
 

@@ -3,6 +3,7 @@ package com.example.Garage.service;
 import com.example.Garage.Dto.NearbyGarageResponse;
 import com.example.Garage.Dto.PageOf;
 import com.example.Garage.Model.Garage;
+import com.example.Garage.Model.GarageTowPrice;
 import com.example.Garage.Repository.GarageRepo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Limit;
@@ -24,12 +25,35 @@ public class GarageSearchService {
 
     private final GarageRepo garageRepo;
 
+    /** A garage, how far it is, and what else the lookup returned for it (a price, a tow rate, or null). */
+    public record Found<T>(Garage garage, double distanceKm, T extra) {}
+
+    /** The box around a point that the database searches, and how to order what's in it. */
+    private interface Lookup {
+        List<Object[]> run(double minLat, double maxLat, double minLng, double maxLng, double shrink, Limit limit);
+    }
+
+    /** With a fault and vehicle type, only garages that have a price for that combination count. */
+    public List<NearbyGarageResponse> nearby(double lat, double lng, double radiusKm, Long faultTypeId, Long vehicleTypeId) {
+        List<Found<Double>> found = search(lat, lng, radiusKm, (minLat, maxLat, minLng, maxLng, shrink, limit) ->
+                faultTypeId != null && vehicleTypeId != null
+                        ? garageRepo.nearestWithPrice(minLat, maxLat, minLng, maxLng, lat, lng, shrink, faultTypeId, vehicleTypeId, limit)
+                        : garageRepo.nearest(minLat, maxLat, minLng, maxLng, lat, lng, shrink, limit).stream().map(g -> new Object[]{g, null}).toList());
+        return found.stream().map(f -> new NearbyGarageResponse(f.garage(), f.distanceKm(), f.extra())).toList();
+    }
+
+    /** Garages that can tow this type of vehicle, with their rate. */
+    public List<Found<GarageTowPrice>> nearbyWithTowTruck(double lat, double lng, double radiusKm, Long vehicleTypeId) {
+        return search(lat, lng, radiusKm, (minLat, maxLat, minLng, maxLng, shrink, limit) ->
+                garageRepo.nearestWithTowTruck(minLat, maxLat, minLng, maxLng, lat, lng, shrink, vehicleTypeId, limit));
+    }
+
     /**
      * The database picks the nearest garages inside a box around the point (which an index can find), then
-     * the exact distance decides who is really within the radius. With a fault and vehicle type, only
-     * garages that have a price for that combination count.
+     * the exact distance decides who is really within the radius.
      */
-    public List<NearbyGarageResponse> nearby(double lat, double lng, double radiusKm, Long faultTypeId, Long vehicleTypeId) {
+    @SuppressWarnings("unchecked") // each lookup returns [garage, extra] rows of the type its caller expects
+    private static <T> List<Found<T>> search(double lat, double lng, double radiusKm, Lookup lookup) {
         if (!(radiusKm > 0)) radiusKm = 0;
         double dLat = radiusKm / KM_PER_DEGREE;
         double minLat = lat - dLat, maxLat = lat + dLat;
@@ -44,19 +68,16 @@ public class GarageSearchService {
         // how much a degree of longitude counts compared with one of latitude, for ordering by distance
         double shrink = Math.pow(Math.cos(Math.toRadians(lat)), 2);
 
-        Limit limit = Limit.of(MAX_NEARBY);
-        List<Object[]> rows = faultTypeId != null && vehicleTypeId != null
-                ? garageRepo.nearestWithPrice(minLat, maxLat, minLng, maxLng, lat, lng, shrink, faultTypeId, vehicleTypeId, limit)
-                : garageRepo.nearest(minLat, maxLat, minLng, maxLng, lat, lng, shrink, limit).stream().map(g -> new Object[]{g, null}).toList();
+        List<Object[]> rows = lookup.run(minLat, maxLat, minLng, maxLng, shrink, Limit.of(MAX_NEARBY));
 
         double within = radiusKm;
         return rows.stream()
                 .map(row -> {
                     Garage g = (Garage) row[0];
-                    return new NearbyGarageResponse(g, GeoUtils.haversineKm(lat, lng, g.getLatitude(), g.getLongitude()), (Double) row[1]);
+                    return new Found<>(g, GeoUtils.haversineKm(lat, lng, g.getLatitude(), g.getLongitude()), (T) row[1]);
                 })
-                .filter(g -> g.getDistanceKm() <= within)
-                .sorted(Comparator.comparingDouble(NearbyGarageResponse::getDistanceKm))
+                .filter(f -> f.distanceKm() <= within)
+                .sorted(Comparator.comparingDouble(Found<T>::distanceKm))
                 .toList();
     }
 

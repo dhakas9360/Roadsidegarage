@@ -49,6 +49,19 @@ export default function TechniciansTab({ garageId, onChange }) {
     await load();
   };
 
+  const setTowDriver = async (m) => {
+    setBusyId(m.id);
+    setError(null);
+    try {
+      await api.patch(`/api/garage-members/${m.id}/tow-driver?canTow=${!m.canTow}`);
+      onChange?.();
+    } catch (err) {
+      setError(err.message);
+    }
+    await load();
+    setBusyId(null);
+  };
+
   const addTechnician = async (e) => {
     e.preventDefault();
     if (!selected) return;
@@ -130,6 +143,12 @@ export default function TechniciansTab({ garageId, onChange }) {
                 </div>
                 <div className="card-footer">
                   <${RatingStars} value=${m.rating} count=${m.ratingCount || 0} />
+                  <div className="tow-driver">
+                    <span id=${`tow-driver-${m.id}`}>Drives the tow truck</span>
+                    <button type="button" className="switch" role="switch" aria-checked=${m.canTow} aria-labelledby=${`tow-driver-${m.id}`} disabled=${busyId === m.id} onClick=${() => setTowDriver(m)}>
+                      <span className="switch-track"></span><span className="switch-thumb"></span>
+                    </button>
+                  </div>
                 </div>
               </div>
             `

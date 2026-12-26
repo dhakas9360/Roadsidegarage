@@ -6,6 +6,9 @@ export const FAULT_EMOJI = {
   BRAKE_PROBLEM: "🛑",
   ENGINE_OVERHEATING: "🌡️",
   ELECTRICAL_FAULT: "⚡",
+  ENGINE_REPAIR: "🛠️",
+  GEARBOX_PROBLEM: "⚙️",
+  ACCIDENT_DAMAGE: "💥",
 };
 
 export const VEHICLE_EMOJI = {
@@ -33,6 +36,29 @@ export function humanize(name = "") {
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 export function money(value) {
   return value == null ? "—" : inr.format(value);
+}
+
+/** What a booking is for: "Flat tyre", "Towing", or "Repair" when nobody knows yet what's wrong. */
+export function jobTitle(b) {
+  if (b.tow) return "Towing";
+  return b.faultType ? humanize(b.faultType.name) : "Repair";
+}
+
+/** The technician's live location is shown: not for a repair at the garage, where nobody drives to the customer. */
+export const isTrackable = (b) => TRACKABLE_STATUSES.has(b.status) && !b.atGarage;
+
+/** "₹800 for the first 5 km, then ₹25 per km" */
+export function towRate({ basePrice, includedKm, perKm }) {
+  if (!perKm) return `${money(basePrice)}, any distance`;
+  return includedKm ? `${money(basePrice)} for the first ${includedKm} km, then ${money(perKm)} per km` : `${money(basePrice)} plus ${money(perKm)} per km`;
+}
+
+/** The price of a booking, or why there isn't one yet. */
+export function priceText(b) {
+  if (b.needsTow) return "Nothing to pay";
+  if (b.quotedPrice != null) return `${b.faultType?.workshopOnly && !b.tow ? "From " : ""}${money(b.quotedPrice)}`;
+  if (b.tow) return b.tow.price != null ? money(b.tow.price) : `From ${money(b.tow.basePrice)}`;
+  return b.atGarage ? "Price after inspection" : "—";
 }
 
 /** "2026-11-07" -> "Today" / "Tomorrow" / "Sat, 14 Nov" */

@@ -7,6 +7,7 @@ import Button from "../../components/Button.js";
 import PricesTab from "./tabs/PricesTab.js";
 import TechniciansTab from "./tabs/TechniciansTab.js";
 import BookingsTab from "./tabs/BookingsTab.js";
+import IncomingTows from "./IncomingTows.js";
 import LeaderboardTab from "./tabs/LeaderboardTab.js";
 import { api } from "../../api.js";
 import { useRoute } from "../../router.js";
@@ -35,8 +36,9 @@ export default function GarageDetail() {
       api.get(`/api/bookings/garage/${garageId}/summary?date=${localDate(0)}`),
       api.get(`/api/garage-members/garage/${garageId}`),
       api.get(`/api/garages/${garageId}/prices`),
+      api.get(`/api/garages/${garageId}/tow-prices`),
     ])
-      .then(([garages, bookings, members, prices]) => {
+      .then(([garages, bookings, members, prices, towPrices]) => {
         setGarage(garages.find((g) => String(g.id) === String(garageId)) || null);
         setStats({
           today: bookings.today,
@@ -46,6 +48,8 @@ export default function GarageDetail() {
           team: members.filter((m) => m.approved).length,
           requests: members.filter((m) => !m.approved).length,
           prices: prices.length,
+          tows: towPrices.length > 0,
+          towDrivers: members.filter((m) => m.approved && m.canTow).length,
         });
       })
       .catch(() => {});
@@ -78,6 +82,8 @@ export default function GarageDetail() {
         </div>
       `}
 
+      <${IncomingTows} garageId=${garageId} />
+
       ${garage?.suspended &&
       html`<div className="alert alert-error"><span className="alert-text"><strong>This garage is suspended by ${APP_NAME} support.</strong> Customers can't see it or book it. Jobs already booked can still be finished. Contact support to get it reinstated.</span></div>`}
       ${stats &&
@@ -96,6 +102,25 @@ export default function GarageDetail() {
       stats.requests === 0 &&
       tab !== "technicians" &&
       html`<div className="alert alert-info"><span className="alert-text">No technicians yet — bookings will wait unassigned until someone joins your team.</span></div>`}
+
+      ${stats?.tows &&
+      stats.towDrivers === 0 &&
+      tab !== "technicians" &&
+      html`
+        <div className="alert alert-warning">
+          <span className="alert-text"><strong>Customers can't see your tow truck yet.</strong> You set towing prices, but nobody on your team drives the truck.</span>
+          <${Button} size="sm" onClick=${() => setTab("technicians")}>Pick a driver<//>
+        </div>
+      `}
+      ${stats?.towDrivers > 0 &&
+      !stats.tows &&
+      tab !== "prices" &&
+      html`
+        <div className="alert alert-warning">
+          <span className="alert-text"><strong>Customers can't see your tow truck yet.</strong> You have a tow driver, but no towing prices.</span>
+          <${Button} size="sm" onClick=${() => setTab("prices")}>Set prices<//>
+        </div>
+      `}
 
       ${stats?.requests > 0 &&
       tab !== "technicians" &&

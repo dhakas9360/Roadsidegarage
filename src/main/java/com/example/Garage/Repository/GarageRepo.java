@@ -32,6 +32,14 @@ public interface GarageRepo extends JpaRepository<Garage, Long> {
                                     @Param("lat") double lat, @Param("lng") double lng, @Param("shrink") double shrink,
                                     @Param("faultTypeId") Long faultTypeId, @Param("vehicleTypeId") Long vehicleTypeId, Limit limit);
 
+    /** [garage, tow price] for garages that tow this type of vehicle and have someone who drives the truck */
+    @Query("select g, p from Garage g join GarageTowPrice p on p.garage.id = g.id where" + IN_BOX
+            + "and p.vehicleType.id = :vehicleTypeId "
+            + "and exists (select 1 from GarageMember m where m.garage.id = g.id and m.canTow = true and m.approved = true)" + NEAREST_FIRST)
+    List<Object[]> nearestWithTowTruck(@Param("minLat") double minLat, @Param("maxLat") double maxLat, @Param("minLng") double minLng, @Param("maxLng") double maxLng,
+                                       @Param("lat") double lat, @Param("lng") double lng, @Param("shrink") double shrink,
+                                       @Param("vehicleTypeId") Long vehicleTypeId, Limit limit);
+
     @Query("select g from Garage g where g.suspended = false and (lower(coalesce(g.name, '')) like :q escape '!' "
             + "or lower(coalesce(g.address, '')) like :q escape '!') order by lower(g.name), g.id")
     List<Garage> searchByName(@Param("q") String q, Limit limit);

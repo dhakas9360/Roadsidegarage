@@ -4,9 +4,10 @@ import Button from "../../../components/Button.js";
 import { Alert } from "../../../components/Layout.js";
 import { SkeletonList, EmptyState } from "../../../components/Spinner.js";
 import { api } from "../../../api.js";
+import TowPrices from "./TowPrices.js";
 import { FAULT_EMOJI, VEHICLE_EMOJI, humanize, money } from "../../../lib/format.js";
 
-export default function PricesTab({ garageId }) {
+export default function PricesTab({ garageId, onChange }) {
   const [prices, setPrices] = useState([]);
   const [faultTypes, setFaultTypes] = useState([]);
   const [vehicleTypes, setVehicleTypes] = useState([]);
@@ -59,6 +60,9 @@ export default function PricesTab({ garageId }) {
   // tap a row to load it into the form for editing
   const edit = (p) => setForm({ faultTypeId: p.faultType.id, vehicleTypeId: p.vehicleType.id, price: String(p.price) });
 
+  const option = (f) => html`<option key=${f.id} value=${f.id}>${humanize(f.name)}</option>`;
+  const chosenFault = faultTypes.find((f) => String(f.id) === String(form.faultTypeId));
+
   if (loading) return html`<${SkeletonList} count=${2} />`;
 
   const grouped = faultTypes
@@ -79,7 +83,8 @@ export default function PricesTab({ garageId }) {
         <div className="field">
           <label htmlFor="p-fault">Fault</label>
           <select id="p-fault" value=${form.faultTypeId} onChange=${(e) => setForm({ ...form, faultTypeId: e.target.value })}>
-            ${faultTypes.map((f) => html`<option key=${f.id} value=${f.id}>${humanize(f.name)}</option>`)}
+            <optgroup label="At the roadside">${faultTypes.filter((f) => !f.workshopOnly).map(option)}</optgroup>
+            <optgroup label="In your workshop, after towing">${faultTypes.filter((f) => f.workshopOnly).map(option)}</optgroup>
           </select>
         </div>
         <div className="field">
@@ -95,8 +100,11 @@ export default function PricesTab({ garageId }) {
           <input id="p-price" className="input" required type="number" min="1" step="1" inputMode="numeric" value=${form.price} onChange=${(e) => setForm({ ...form, price: e.target.value })} placeholder=${existing ? `Currently ${existing.price}` : "e.g. 499"} />
           <${Button} type="submit" size="sm" loading=${saving}>${existing ? "Update" : "Save"}<//>
         </div>
+        ${chosenFault?.workshopOnly && html`<p className="hint">Customers see this as “from ₹…”. With a price here, tow drivers are shown your garage first for this job.</p>`}
       </div>
     </form>
+
+    <${TowPrices} garageId=${garageId} vehicleTypes=${vehicleTypes} onChange=${onChange} />
 
     ${prices.length === 0
       ? html`<div className="card"><${EmptyState} icon="tag" title="No prices yet" subtitle="Customers can only book fault + vehicle combinations you've priced." /></div>`
@@ -111,7 +119,7 @@ export default function PricesTab({ garageId }) {
                     (p) => html`
                       <div key=${p.id} className="price-row card-interactive" role="button" tabIndex="0" onClick=${() => edit(p)}>
                         <span>${VEHICLE_EMOJI[p.vehicleType.name] || "🚗"} ${humanize(p.vehicleType.name)}</span>
-                        <strong>${money(p.price)}</strong>
+                        <strong>${g.fault.workshopOnly ? "from " : ""}${money(p.price)}</strong>
                       </div>
                     `
                   )}

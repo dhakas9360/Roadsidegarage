@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import html from "../../lib/html.js";
 import Layout, { Alert } from "../../components/Layout.js";
-import Button from "../../components/Button.js";
+import Button, { ConfirmButton } from "../../components/Button.js";
 import Icon from "../../components/Icon.js";
 import StatusBadge from "../../components/StatusBadge.js";
 import { RatingStars } from "../../components/RatingStars.js";
 import { SkeletonList, EmptyState } from "../../components/Spinner.js";
 import { api } from "../../api.js";
-import { ACTIVE_STATUSES, TRACKABLE_STATUSES, humanize, money, friendlyDate, mapsLink, poll } from "../../lib/format.js";
+import DriverTow from "./DriverTow.js";
+import { ACTIVE_STATUSES, humanize, isTrackable, jobTitle, priceText, friendlyDate, mapsLink, poll } from "../../lib/format.js";
 import { useLive } from "../../live.js";
 import useLocationSharing from "../../lib/useLocationSharing.js";
 import usePages from "../../lib/usePages.js";
@@ -70,7 +71,7 @@ export default function MyJobs() {
   useLive(["booking", "notification"], () => load()); // a notification may be the owner's approval
 
   // share GPS while driving to / working at a customer's location
-  const tracking = jobs.some((j) => TRACKABLE_STATUSES.has(j.status));
+  const tracking = jobs.some(isTrackable);
   const sharing = useLocationSharing(tracking);
 
   const joinGarage = async (garageId) => {
@@ -248,17 +249,21 @@ export default function MyJobs() {
       ${visible.map((j) => {
         const directions = mapsLink(j.serviceLatitude, j.serviceLongitude, j.serviceAddress);
         const live = ACTIVE_STATUSES.has(j.status);
+        const loaded = Boolean(j.tow?.loadedAt);
         return html`
           <article key=${j.id} className="card fade-in">
             <div className="card-row top">
               <div style=${{ minWidth: 0 }}>
-                <p className="card-title">${humanize(j.faultType.name)}</p>
+                <p className="card-title">${jobTitle(j)}</p>
                 <p className="card-sub">#${j.id} · ${friendlyDate(j.appointmentDate)} · ${humanize(j.vehicle.vehicleType.name)}${j.vehicle.model ? ` ${j.vehicle.model}` : ""}</p>
               </div>
-              <${StatusBadge} status=${j.status} viewer="technician" />
+              <${StatusBadge} booking=${j} viewer="technician" />
             </div>
             <div className="meta-list">
-              ${j.serviceAddress && html`<span className="meta"><${Icon} name="pin" size=${15} /> ${j.serviceAddress}</span>`}
+              ${j.tow && j.faultType && html`<span className="meta"><${Icon} name="wrench" size=${15} /> ${humanize(j.faultType.name)}</span>`}
+              ${j.atGarage && live && html`<span className="meta"><${Icon} name="garage" size=${15} /> The vehicle was towed to your garage</span>`}
+              ${j.serviceAddress && !j.atGarage && html`<span className="meta"><${Icon} name="pin" size=${15} /> ${j.serviceAddress}</span>`}
+              ${j.tow?.name && !(live && j.status === "IN_PROGRESS") && html`<span className="meta"><${Icon} name="truck" size=${15} /> To ${j.tow.name}</span>`}
               ${live && j.customerName && html`<span className="meta"><${Icon} name="user" size=${15} /> ${j.customerName}${j.vehicle.licensePlate ? ` · ${j.vehicle.licensePlate}` : ""}</span>`}
               ${j.status === "RATED" && html`<span className="meta"><${RatingStars} value=${j.rating} />${j.ratingComment && html`<span className="muted">“${j.ratingComment}”</span>`}</span>`}
             </div>
@@ -266,9 +271,10 @@ export default function MyJobs() {
             html`
               <div className="btn-row" style=${{ marginTop: 12 }}>
                 ${j.customerPhone && html`<a className="btn btn-outline btn-sm" href=${`tel:${j.customerPhone}`}><${Icon} name="phone" size=${15} /><span>Call customer</span></a>`}
-                ${directions && html`<a className="btn btn-outline btn-sm" href=${directions} target="_blank" rel="noopener"><${Icon} name="navigate" size=${15} /><span>Directions</span></a>`}
+                ${directions && !j.atGarage && !loaded && html`<a className="btn btn-outline btn-sm" href=${directions} target="_blank" rel="noopener"><${Icon} name="navigate" size=${15} /><span>Directions</span></a>`}
               </div>
             `}
+            ${j.tow && j.status === "IN_PROGRESS" && html`<${DriverTow} booking=${j} onChange=${load} />`}
             ${completing === j.id &&
             html`
               <form className="fade-in" style=${{ marginTop: 14 }} onSubmit=${(e) => submitCode(e, j.id)}>
@@ -286,7 +292,7 @@ export default function MyJobs() {
                   onChange=${(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 4))}
                 />
                 ${codeError && html`<p className="hint" style=${{ color: "var(--red)" }}>${codeError}</p>`}
-                <p className="hint">The customer sees this code in their app. It confirms the job is really done.</p>
+                <p className="hint">The customer sees this code in their app. ${j.tow ? "It confirms the vehicle was dropped off." : "It confirms the job is really done."}</p>
                 <div className="btn-row" style=${{ marginTop: 10 }}>
                   <${Button} type="button" variant="outline" size="sm" onClick=${() => { setCompleting(null); setCode(""); setCodeError(null); }}>Cancel<//>
                   <${Button} type="submit" variant="success" size="sm" icon="check" disabled=${code.length !== 4} loading=${busyId === j.id}>Confirm done<//>
@@ -294,17 +300,27 @@ export default function MyJobs() {
               </form>
             `}
             <div className="card-footer">
-              <span className="price-sm">${money(j.quotedPrice)}</span>
+              <span className="price-sm">${priceText(j)}</span>
               <div className="card-actions">
                 ${j.status === "ASSIGNED" &&
+                j.atGarage &&
+                html`<${Button} size="sm" icon="wrench" loading=${busyId === j.id} onClick=${() => act(j.id, "accept")}>Start work<//>`}
+                ${j.status === "ASSIGNED" &&
+                !j.atGarage &&
                 html`
                   <${Button} size="sm" variant="ghost" disabled=${busyId === j.id} onClick=${() => act(j.id, "accept")}>Already here<//>
                   <${Button} size="sm" icon="navigate" loading=${busyId === j.id} onClick=${() => act(j.id, "depart")}>On my way<//>
                 `}
-                ${j.status === "EN_ROUTE" && html`<${Button} size="sm" icon="wrench" loading=${busyId === j.id} onClick=${() => act(j.id, "accept")}>Arrived — start work<//>`}
+                ${j.status === "EN_ROUTE" && html`<${Button} size="sm" icon=${j.tow ? "pin" : "wrench"} loading=${busyId === j.id} onClick=${() => act(j.id, "accept")}>${j.tow ? "I'm here" : "Arrived — start work"}<//>`}
                 ${j.status === "IN_PROGRESS" &&
+                !j.tow &&
+                !j.atGarage &&
                 completing !== j.id &&
-                html`<${Button} size="sm" variant="success" icon="check" onClick=${() => { setCompleting(j.id); setCode(""); setCodeError(null); }}>Complete job<//>`}
+                html`<${ConfirmButton} size="sm" variant="outline" confirmLabel="Close job, get a tow" disabled=${busyId === j.id} onConfirm=${() => act(j.id, "needs-tow")}>Needs towing<//>`}
+                ${j.status === "IN_PROGRESS" &&
+                (!j.tow || loaded) &&
+                completing !== j.id &&
+                html`<${Button} size="sm" variant="success" icon="check" onClick=${() => { setCompleting(j.id); setCode(""); setCodeError(null); }}>${j.tow ? "Dropped off" : "Complete job"}<//>`}
               </div>
             </div>
           </article>

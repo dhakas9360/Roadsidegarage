@@ -18,6 +18,9 @@ public class FaultType {
 
     private String description;
 
+    // can only be done at a garage (engine, gearbox, accident): reached by towing, not booked for the roadside
+    private boolean workshopOnly = false;
+
     public FaultType(String name, String description) {
         this.name = name;
         this.description = description;
