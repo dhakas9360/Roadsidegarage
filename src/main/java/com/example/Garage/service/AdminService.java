@@ -213,7 +213,9 @@ public class AdminService {
             details.add("Owns " + ownedGarages.stream().map(Garage::getName).collect(Collectors.joining(", ")));
         }
         if (member != null && member.getGarage() != null) {
-            details.add("Technician at " + member.getGarage().getName() + (member.isAvailable() ? "" : " (offline)"));
+            details.add(member.isApproved()
+                    ? "Technician at " + member.getGarage().getName() + (member.isAvailable() ? "" : " (offline)")
+                    : "Asked to join " + member.getGarage().getName());
         }
         return new AdminUserResponse(u.getId(), u.getUsername(), u.getEmail(), u.getPhone(), roles, u.isEnabled(),
                 u.getCreatedAt(), u.getLastLoginAt(), details.isEmpty() ? null : String.join(" · ", details));

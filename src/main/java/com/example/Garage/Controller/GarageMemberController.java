@@ -34,6 +34,7 @@ public class GarageMemberController {
     private final UserRepository userRepository;
     private final CurrentUserService currentUserService;
     private final BookingService bookingService;
+    private final com.example.Garage.service.GarageTeamService garageTeam;
     private final com.example.Garage.service.BookingContactEnricher contactEnricher;
 
     @PostMapping
@@ -55,38 +56,37 @@ public class GarageMemberController {
             return ResponseEntity.badRequest().body("This user is already a technician");
         }
 
-        GarageMember member = new GarageMember();
-        member.setGarage(garage);
-        member.setUserId(user.getId());
-        member.setLatitude(request.getLatitude());
-        member.setLongitude(request.getLongitude());
-
-        GarageMember saved = garageMemberRepo.save(member);
-        bookingService.dispatchWaitingBookings(garage.getId());
-        return ResponseEntity.ok(reload(saved));
+        return ResponseEntity.ok(reload(garageTeam.addByOwner(garage, user.getId(), request.getLatitude(), request.getLongitude())));
     }
 
+    /** Only a request: the technician gets no jobs until the garage's owner approves them. */
     @PostMapping("/join")
     @PreAuthorize("hasAuthority('ROLE_GARAGE_MEMBER')")
-    public ResponseEntity<?> joinGarage(@Valid @RequestBody GarageJoinRequest request) {
-        Long userId = currentUserService.getCurrentUserId();
-        if (garageMemberRepo.findByUserId(userId).isPresent()) {
-            return ResponseEntity.badRequest().body("You're already linked to a garage");
-        }
+    public ResponseEntity<GarageMember> joinGarage(@Valid @RequestBody GarageJoinRequest request) {
+        return ResponseEntity.ok(garageTeam.requestToJoin(currentUserService.getCurrentUser(), request.getGarageId(),
+                request.getLatitude(), request.getLongitude()));
+    }
 
-        Garage garage = garageRepo.findById(request.getGarageId())
-                .orElseThrow(() -> new ResourceNotFoundException("Garage not found"));
+    @PatchMapping("/{id}/approve")
+    @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER')")
+    public ResponseEntity<GarageMember> approve(@PathVariable Long id) {
+        return ResponseEntity.ok(reload(garageTeam.approve(id, currentUserService.getCurrentUserId())));
+    }
 
-        GarageMember member = new GarageMember();
-        member.setGarage(garage);
-        member.setUserId(userId);
-        member.setLatitude(request.getLatitude());
-        member.setLongitude(request.getLongitude());
+    /** Decline a request to join. */
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER')")
+    public ResponseEntity<Void> decline(@PathVariable Long id) {
+        garageTeam.decline(id, currentUserService.getCurrentUserId());
+        return ResponseEntity.noContent().build();
+    }
 
-        GarageMember saved = garageMemberRepo.save(member);
-        // a new technician can immediately take bookings that were waiting at this garage
-        bookingService.dispatchWaitingBookings(garage.getId());
-        return ResponseEntity.ok(reload(saved));
+    /** Take back your own request to join. */
+    @DeleteMapping("/me")
+    @PreAuthorize("hasAuthority('ROLE_GARAGE_MEMBER')")
+    public ResponseEntity<Void> withdraw() {
+        garageTeam.withdraw(currentUserService.getCurrentUserId());
+        return ResponseEntity.noContent().build();
     }
 
     /** Re-reads a member so the response reflects activeJobs changed by auto-dispatch. */
@@ -102,9 +102,14 @@ public class GarageMemberController {
                 .collect(Collectors.toList()));
     }
 
+    /** The team, and requests to join (approved = false), with phone numbers: for the garage's owner only. */
     @GetMapping("/garage/{garageId}")
-    @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER') or hasAuthority('ROLE_GARAGE_MEMBER')")
+    @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER')")
     public ResponseEntity<List<GarageMember>> listByGarage(@PathVariable Long garageId) {
+        Garage garage = garageRepo.findById(garageId).orElseThrow(() -> new ResourceNotFoundException("Garage not found"));
+        if (!currentUserService.getCurrentUserId().equals(garage.getOwnerUserId())) {
+            throw new ForbiddenActionException("You do not own this garage");
+        }
         return ResponseEntity.ok(contactEnricher.enrichMembers(garageMemberRepo.findByGarage_Id(garageId)));
     }
 

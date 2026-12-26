@@ -67,7 +67,7 @@ export default function MyJobs() {
     // jobs arrive via the live stream; this slow poll is only a safety net
     return poll(load, 60000);
   }, []);
-  useLive(["booking"], () => load());
+  useLive(["booking", "notification"], () => load()); // a notification may be the owner's approval
 
   // share GPS while driving to / working at a customer's location
   const tracking = jobs.some((j) => TRACKABLE_STATUSES.has(j.status));
@@ -84,6 +84,20 @@ export default function MyJobs() {
     } finally {
       setJoiningId(null);
     }
+  };
+
+  const [withdrawing, setWithdrawing] = useState(false);
+  const withdraw = async () => {
+    setWithdrawing(true);
+    setError(null);
+    try {
+      await api.del("/api/garage-members/me");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setWithdrawing(false);
+    }
+    await load();
   };
 
   const act = async (id, action) => {
@@ -136,7 +150,7 @@ export default function MyJobs() {
 
   if (!profile) {
     return html`
-      <${Layout} title="Join a garage" subtitle="Pick the garage you work at to start receiving jobs">
+      <${Layout} title="Join a garage" subtitle="Pick the garage you work at. Its owner approves you before you get jobs.">
         <${Alert} onClose=${() => setError(null)}>${error}<//>
         <div className="field field-icon" style=${{ marginBottom: 12 }}>
           <span className="field-icon-glyph"><${Icon} name="search" size=${17} /></span>
@@ -155,11 +169,24 @@ export default function MyJobs() {
                       <p className="card-title">${g.name}</p>
                       <p className="card-sub">${g.address}</p>
                     </div>
-                    <${Button} size="sm" loading=${joiningId === g.id} disabled=${joiningId !== null && joiningId !== g.id} onClick=${() => joinGarage(g.id)}>Join<//>
+                    <${Button} size="sm" loading=${joiningId === g.id} disabled=${joiningId !== null && joiningId !== g.id} onClick=${() => joinGarage(g.id)}>Ask to join<//>
                   </div>
                 </div>
               `
             )}
+      <//>
+    `;
+  }
+
+  if (!profile.approved) {
+    return html`
+      <${Layout} title="Waiting for approval" subtitle=${profile.garage?.name}>
+        <${Alert} onClose=${() => setError(null)}>${error}<//>
+        <div className="card">
+          <${EmptyState} icon="clock" title=${`You asked to join ${profile.garage?.name}`} subtitle="The owner has been told. Once they approve you, jobs show up here by themselves.">
+            <${Button} block=${false} variant="outline" loading=${withdrawing} onClick=${withdraw}>Cancel request<//>
+          <//>
+        </div>
       <//>
     `;
   }

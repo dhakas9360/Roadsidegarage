@@ -5,6 +5,7 @@ import { Alert } from "../../../components/Layout.js";
 import { RatingStars } from "../../../components/RatingStars.js";
 import { SkeletonList, EmptyState } from "../../../components/Spinner.js";
 import { api } from "../../../api.js";
+import { useLive } from "../../../live.js";
 
 export default function TechniciansTab({ garageId, onChange }) {
   const [members, setMembers] = useState([]);
@@ -13,6 +14,8 @@ export default function TechniciansTab({ garageId, onChange }) {
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState("");
+  const [busyId, setBusyId] = useState(null); // request being answered
+  const [notice, setNotice] = useState(null);
 
   const load = () =>
     Promise.all([api.get(`/api/garage-members/garage/${garageId}`), api.get("/api/garage-members/available-technicians")])
@@ -27,6 +30,24 @@ export default function TechniciansTab({ garageId, onChange }) {
   useEffect(() => {
     load();
   }, [garageId]);
+
+  // a request to join arrives with a notification
+  useLive(["notification"], () => load());
+
+  const answer = async (m, approve) => {
+    setBusyId(m.id);
+    setError(null);
+    try {
+      await (approve ? api.patch(`/api/garage-members/${m.id}/approve`) : api.del(`/api/garage-members/${m.id}`));
+      setNotice(approve ? `${m.username} is on your team and can get jobs now.` : `${m.username}'s request was declined.`);
+      onChange?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyId(null);
+    }
+    await load();
+  };
 
   const addTechnician = async (e) => {
     e.preventDefault();
@@ -44,10 +65,39 @@ export default function TechniciansTab({ garageId, onChange }) {
     }
   };
 
+  const requests = members.filter((m) => !m.approved);
+  const team = members.filter((m) => m.approved);
+
   if (loading) return html`<${SkeletonList} count=${2} />`;
 
   return html`
     <${Alert} onClose=${() => setError(null)}>${error}<//>
+    <${Alert} tone="success" onClose=${() => setNotice(null)}>${notice}<//>
+
+    ${requests.length > 0 &&
+    html`
+      <div className="section-title">Asking to join · ${requests.length}</div>
+      ${requests.map(
+        (m) => html`
+          <div key=${m.id} className="card fade-in">
+            <div className="person">
+              <div className="person-avatar">${(m.username || "?").charAt(0).toUpperCase()}</div>
+              <div style=${{ minWidth: 0, flex: 1 }}>
+                <p className="card-title">${m.username || `Technician #${m.userId}`}</p>
+                <p className="card-sub">Only approve people you know: they'll see your customers' names, phone numbers and locations.</p>
+              </div>
+            </div>
+            <div className="card-footer">
+              ${m.phone ? html`<a className="btn btn-outline btn-sm" href=${`tel:${m.phone}`}>Call ${m.phone}</a>` : html`<span></span>`}
+              <div className="card-actions">
+                <${Button} size="sm" variant="ghost" disabled=${busyId !== null} onClick=${() => answer(m, false)}>Decline<//>
+                <${Button} size="sm" icon="check" loading=${busyId === m.id} disabled=${busyId !== null} onClick=${() => answer(m, true)}>Approve<//>
+              </div>
+            </div>
+          </div>
+        `
+      )}
+    `}
 
     ${available.length > 0 &&
     html`
@@ -63,11 +113,11 @@ export default function TechniciansTab({ garageId, onChange }) {
       </form>
     `}
 
-    ${members.length === 0
-      ? html`<div className="card"><${EmptyState} icon="users" title="No technicians yet" subtitle="Technicians can join your garage from their app, or you can add them above." /></div>`
+    ${team.length === 0
+      ? html`<div className="card"><${EmptyState} icon="users" title="No technicians yet" subtitle="Technicians can ask to join from their app and show up here for you to approve, or you can add them yourself." /></div>`
       : html`
-          <div className="section-title">Team · ${members.length}</div>
-          ${members.map(
+          <div className="section-title">Team · ${team.length}</div>
+          ${team.map(
             (m) => html`
               <div key=${m.id} className="card">
                 <div className="person">

@@ -42,7 +42,7 @@ export default function BookingsTab({ garageId, onChange }) {
     Promise.all([api.get(`/api/bookings/garage/${garageId}/summary`), api.get(`/api/garage-members/garage/${garageId}`)])
       .then(([s, t]) => {
         setSummary(s);
-        setTechnicians(t);
+        setTechnicians(t.filter((m) => m.approved));
       })
       .catch((err) => setError(err.message));
   const load = () => Promise.all([pages.reload(), loadExtras()]);

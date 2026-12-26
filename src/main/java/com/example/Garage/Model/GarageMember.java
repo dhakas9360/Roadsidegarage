@@ -22,10 +22,18 @@ public class GarageMember {
     @Column(unique = true, nullable = false)
     private Long userId;
 
+    // Where the technician is right now is private: only TrackingResponse shows it, during an active trip,
+    // to that booking's customer and garage. Never part of member or booking responses.
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private Double latitude;
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private Double longitude;
     // when latitude/longitude were last reported by the technician's device
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private java.time.LocalDateTime locationUpdatedAt;
+
+    // false = asked to join, waiting for the owner: gets no jobs and sees no customer details
+    private boolean approved = false;
 
     // whether the technician is currently able to accept new jobs
     private boolean available = true;

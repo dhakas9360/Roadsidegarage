@@ -42,8 +42,9 @@ export default function GarageDetail() {
           today: bookings.today,
           active: bookings.active,
           waiting: bookings.waiting,
-          online: members.filter((m) => m.available).length,
-          team: members.length,
+          online: members.filter((m) => m.approved && m.available).length,
+          team: members.filter((m) => m.approved).length,
+          requests: members.filter((m) => !m.approved).length,
           prices: prices.length,
         });
       })
@@ -52,8 +53,9 @@ export default function GarageDetail() {
   useEffect(() => {
     loadSummary();
   }, [garageId]);
-  useLive(["booking"], (data, type) => {
-    if (type === "reconnected" || String(data?.garageId) === String(garageId)) loadSummary();
+  useLive(["booking", "notification"], (data, type) => {
+    // a notification may be a technician asking to join
+    if (type === "reconnected" || type === "notification" || String(data?.garageId) === String(garageId)) loadSummary();
   });
 
   return html`
@@ -91,8 +93,18 @@ export default function GarageDetail() {
       ${stats &&
       stats.prices > 0 &&
       stats.team === 0 &&
+      stats.requests === 0 &&
       tab !== "technicians" &&
       html`<div className="alert alert-info"><span className="alert-text">No technicians yet — bookings will wait unassigned until someone joins your team.</span></div>`}
+
+      ${stats?.requests > 0 &&
+      tab !== "technicians" &&
+      html`
+        <div className="alert alert-info">
+          <span className="alert-text">${stats.requests === 1 ? "A technician is asking" : `${stats.requests} technicians are asking`} to join your garage.</span>
+          <${Button} size="sm" variant="outline" onClick=${() => setTab("technicians")}>Review<//>
+        </div>
+      `}
 
       <div className="segmented" role="tablist">
         ${TABS.map(
@@ -100,6 +112,7 @@ export default function GarageDetail() {
             <button key=${t.key} type="button" role="tab" aria-selected=${tab === t.key} className=${tab === t.key ? "active" : ""} onClick=${() => setTab(t.key)}>
               <${Icon} name=${t.icon} size=${15} />${t.label}
               ${t.key === "bookings" && stats?.waiting ? html`<span className="tab-count">${stats.waiting}</span>` : null}
+              ${t.key === "technicians" && stats?.requests ? html`<span className="tab-count">${stats.requests}</span>` : null}
             </button>
           `
         )}

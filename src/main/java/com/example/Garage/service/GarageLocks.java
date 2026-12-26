@@ -55,6 +55,12 @@ public class GarageLocks {
                 "No technician profile found for this account"));
     }
 
+    /** Locks the garage a team member (or someone asking to join) belongs to. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockGarageOfMember(Long memberId) {
+        lockGarage(scalar("SELECT garage_id FROM garage_members WHERE id = ?", memberId, "Technician not found"));
+    }
+
     private void lockRow(String sql, Long id, String notFound) {
         if (id == null || em.createNativeQuery(sql).setParameter(1, id).getResultList().isEmpty()) {
             throw new ResourceNotFoundException(notFound);

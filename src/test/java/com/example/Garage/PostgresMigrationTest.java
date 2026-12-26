@@ -40,6 +40,7 @@ class PostgresMigrationTest {
                 "--spring.datasource.username=postgres",
                 // the embedded server trusts local connections, so no password is needed (or committed)
                 "--spring.datasource.password=",
+                "--jwt.secret=" + java.util.UUID.randomUUID() + java.util.UUID.randomUUID(),
                 "--spring.datasource.driverClassName=org.postgresql.Driver",
                 "--spring.devtools.restart.enabled=false");
     }
@@ -62,7 +63,7 @@ class PostgresMigrationTest {
             JdbcTemplate jdbc = new JdbcTemplate(pg.getPostgresDatabase());
 
             try (ConfigurableApplicationContext app = startApp(pg)) {
-                assertThat(history(jdbc)).extracting(r -> r.get("version")).containsExactly("1", "2", "3");
+                assertThat(history(jdbc)).extracting(r -> r.get("version")).containsExactly("1", "2", "3", "4");
                 assertThat(history(jdbc)).allMatch(r -> Boolean.TRUE.equals(r.get("success")));
 
                 assertThat(post(app, "/auth/register", "{\"username\":\"pgfresh\",\"email\":\"pgfresh@test.dev\","
@@ -74,7 +75,7 @@ class PostgresMigrationTest {
 
             // a restart (every deploy) applies nothing new
             try (ConfigurableApplicationContext app = startApp(pg)) {
-                assertThat(history(jdbc)).hasSize(3);
+                assertThat(history(jdbc)).hasSize(4);
             }
         }
     }
@@ -99,12 +100,13 @@ class PostgresMigrationTest {
                     + "where u.username='olduser' and r.name='ROLE_USER'");
             jdbc.update("insert into garages (owner_user_id, name, address, latitude, longitude, daily_capacity, rating, rating_count) "
                     + "values (1, 'Old Garage', 'Old Road', 12.9, 77.6, 5, 0, 0)");
+            jdbc.update("insert into garage_members (garage_id, user_id, available) select id, 1, true from garages");
             jdbc.update("insert into bookings (user_id, garage_id, status, quoted_price, created_at) "
                     + "select 1, id, 'ASSIGNED', 450, now() from garages");
 
             try (ConfigurableApplicationContext app = startApp(pg)) {
                 List<Map<String, Object>> history = history(jdbc);
-                assertThat(history).extracting(r -> r.get("version")).containsExactly("1", "2", "3");
+                assertThat(history).extracting(r -> r.get("version")).containsExactly("1", "2", "3", "4");
                 assertThat(history.get(0).get("type")).isEqualTo("BASELINE");
                 assertThat(history.get(1).get("type")).isEqualTo("SQL");
                 assertThat(history.get(1).get("success")).isEqualTo(true);
@@ -112,6 +114,7 @@ class PostgresMigrationTest {
                 // data survived; new columns got safe values
                 assertThat(jdbc.queryForObject("select count(*) from users", Long.class)).isEqualTo(1);
                 assertThat(jdbc.queryForObject("select suspended from garages", Boolean.class)).isFalse();
+                assertThat(jdbc.queryForObject("select approved from garage_members", Boolean.class)).as("existing team members stay").isTrue();
                 assertThat(jdbc.queryForObject("select created_at from users", Object.class)).isNull();
 
                 // the existing account still signs in (and now has its sign-in recorded)

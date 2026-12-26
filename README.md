@@ -169,7 +169,7 @@ The static frontend (`src/main/resources/static/js/`) is a small SPA with no bun
 - SOS shortcut — instant widest-radius search using current GPS location
 - Nearby garage search sorted by distance, with fault×vehicle-specific pricing and ratings
 - Place a booking — the backend **auto-assigns the best available technician** by rating, skipping technicians already at the concurrent-job cap (`MAX_ACTIVE_JOBS_PER_TECHNICIAN`, default 3); falls back to "unassigned" if none free
-- **Auto-dispatch queue** — unassigned bookings are handed out automatically (oldest first) the moment a technician joins, comes back online, completes a job, or has a job cancelled; the owner no longer has to press "retry"
+- **Auto-dispatch queue** — unassigned bookings are handed out automatically (oldest first) the moment a technician is approved, comes back online, completes a job, or has a job cancelled; the owner no longer has to press "retry"
 - Same-day booking allowed; past dates and a second active booking for the same vehicle are rejected
 - Booking history with live status, cancel option, technician contact info
 - Rate a completed job (stars + comment)
@@ -178,13 +178,12 @@ The static frontend (`src/main/resources/static/js/`) is a small SPA with no bun
 ### 🏠 Garage Owner
 - Create garages (location, daily capacity)
 - Set prices per fault-type × vehicle-type combination
-- View/manage technician roster (technicians self-join — see below)
+- **Approve or decline technicians** who ask to join, and see the team's phone numbers and workload
 - View all bookings for a garage; manually assign a technician or retry auto-assignment for unassigned bookings; cancel bookings
 - Monthly "Employee of the Month" leaderboard by average rating
-- Read-only roster of every registered user on the platform (owner-only)
 
 ### 🔧 Technician
-- **Self-service garage join** — browse garages and join one directly (no owner action required)
+- **Ask to join a garage** — search for it and send a request. Until its owner approves, the technician gets no jobs and sees no customer details; the request can be taken back
 - View assigned jobs with customer contact info
 - **On my way** (Assigned → En route): shares live GPS location with the customer while driving there
 - **Arrived** (→ In progress), then **complete with the customer's 4-digit code** (→ Completed) — a job can't be closed without the customer confirming it
@@ -214,7 +213,6 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 |---|---|---|---|
 | GET | `/api/users/me` | any | Current user's profile |
 | PUT | `/api/users/me` | any | Update email/phone/nationality/address |
-| GET | `/api/users` | Owner | List every registered user (read-only roster) |
 
 ### Garages — `/api/garages`
 | Method | Path | Role | Description |
@@ -270,9 +268,12 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 | Method | Path | Role | Description |
 |---|---|---|---|
 | POST | `/api/garage-members` | Owner | Add an existing technician account to a garage |
-| POST | `/api/garage-members/join` | Technician | **Self-service**: join a garage |
+| POST | `/api/garage-members/join` | Technician | Ask to join a garage (`approved: false` until the owner says yes) |
+| DELETE | `/api/garage-members/me` | Technician | Take back your own request |
+| PATCH | `/api/garage-members/{id}/approve` | Owner (own garage) | Accept a request; they can get jobs from now on |
+| DELETE | `/api/garage-members/{id}` | Owner (own garage) | Decline a request |
 | GET | `/api/garage-members/available-technicians` | Owner | Technicians not yet linked to any garage |
-| GET | `/api/garage-members/garage/{id}` | Owner/Technician | Roster for a garage |
+| GET | `/api/garage-members/garage/{id}` | Owner (own garage) | The team and open requests, with phone numbers |
 | GET | `/api/garage-members/me` | Technician | Own technician profile |
 | PATCH | `/api/garage-members/me/availability?available=` | Technician | Toggle online/offline |
 
@@ -427,14 +428,15 @@ erDiagram
 
 **Notes:**
 - `USER_ROLES` is an implicit join table (`@ManyToMany` between `User` and `Role`) — a user can hold multiple roles, though the app's registration flow only assigns one.
-- `garage_members.user_id` has a **unique constraint** — a technician account can belong to at most one garage, ever. This is what makes the self-join flow safe (no re-join races).
+- `garage_members.user_id` has a **unique constraint** — a technician account can belong to at most one garage, ever. A request to join is a row with `approved = false`, so a technician can only ask one garage at a time.
 - `garage_service_prices` has a composite unique constraint on `(garage_id, fault_type_id, vehicle_type_id)` — one price per combination per garage.
 - Also stored: `users.created_at` / `users.last_login_at` (shown to admins; empty for accounts made before V2) and `garages.suspended`.
 - **The schema is managed by Flyway.** Migrations live in `src/main/resources/db/migration` and run in order on startup; Flyway records what ran in the `flyway_schema_history` table. Hibernate only *validates* (`ddl-auto=validate`): if the tables don't match the entities, the app refuses to start instead of quietly changing the database.
   - `V1__baseline.sql` is the schema exactly as Hibernate built it before Flyway (checked column by column on PostgreSQL). A database that already existed then, like the live one, is not rebuilt: Flyway marks it as version 1 (`baseline-on-migrate`) and runs only V2 onwards.
   - `V2__admin_panel.sql` adds the admin columns and drops the old `bookings_status_check` constraint (which the removed `SchemaPatcher` used to drop on every start).
   - `V3__indexes.sql` adds indexes only; no data changes.
-  - **To change the schema:** change the entity *and* add a new file `V4__what_changed.sql` (the next number). Never edit a migration that has already been deployed: Flyway checks their checksums and will refuse to start. Write SQL that PostgreSQL and H2 both accept, then run `./mvnw test`: `PostgresMigrationTest` runs every migration on a real PostgreSQL.
+  - `V4__technician_approval.sql` adds `garage_members.approved`; everyone already on a team stays approved.
+  - **To change the schema:** change the entity *and* add a new file `V5__what_changed.sql` (the next number). Never edit a migration that has already been deployed: Flyway checks their checksums and will refuse to start. Write SQL that PostgreSQL and H2 both accept, then run `./mvnw test`: `PostgresMigrationTest` runs every migration on a real PostgreSQL.
 
 ---
 
@@ -473,7 +475,7 @@ src/main/java/com/example/Garage/
 
 src/main/resources/
 ├── application.properties
-├── db/migration/     Flyway migrations (V1__baseline.sql, V2__admin_panel.sql, V3__indexes.sql)
+├── db/migration/     Flyway migrations (V1__baseline.sql, V2__admin_panel.sql, V3__indexes.sql, ...)
 └── static/
     ├── index.html
     ├── css/styles.css
@@ -518,7 +520,7 @@ None are required for local dev — all fall back to safe defaults for H2. For p
 | Variable | Purpose | Default |
 |---|---|---|
 | `PORT` | Server port | `8080` |
-| `JWT_SECRET` | Signing key for JWTs — **set a real one in production** | dev placeholder |
+| `JWT_SECRET` | Signs every login: a private random value of at least 32 characters. **Required with a real database: the app refuses to start without it**, because whoever knows it can log in as anyone | *(random on every start, in-memory H2 only)* |
 | `SPRING_DATASOURCE_URL` | JDBC URL, e.g. `jdbc:postgresql://host:5432/db` | H2 in-memory |
 | `SPRING_DATASOURCE_USERNAME` | DB username | `sa` |
 | `SPRING_DATASOURCE_PASSWORD` | DB password | *(empty)* |
@@ -553,5 +555,5 @@ The included `Dockerfile` is a multi-stage build (Maven build stage → slim JRE
 - **Single-instance live updates** — the SSE connections are held in server memory, so running more than one app instance would need a shared message bus (e.g. Redis pub/sub) to fan events out.
 - **ETA is an estimate** — straight-line distance × 1.3 at ~25 km/h, not a routing engine.
 - **One admin level** — every admin can do everything in the panel; there are no finer-grained admin permissions or audit log of admin actions yet.
-- Automated tests (`./mvnw test`): `EndToEndFlowTest`, `LiveTrackingFlowTest` and `AdminPanelFlowTest` drive the full HTTP API (security, validation, services, H2) across customer, owner, technician and admin flows. `PostgresMigrationTest` runs the Flyway migrations on a real embedded PostgreSQL (no Docker needed), both on an empty database and on a pre-Flyway database full of data. `ConcurrentBookingTest` checks that simultaneous requests (overbooking, double taps, job cap, cancel vs. complete, ratings) leave the data correct.
+- Automated tests (`./mvnw test`): `EndToEndFlowTest`, `LiveTrackingFlowTest` and `AdminPanelFlowTest` drive the full HTTP API (security, validation, services, H2) across customer, owner, technician and admin flows. `SecurityGapsTest` tries what a stranger with a free account might: forging a login, listing users, getting onto a team. `PostgresMigrationTest` runs the Flyway migrations on a real embedded PostgreSQL (no Docker needed), both on an empty database and on a pre-Flyway database full of data. `ConcurrentBookingTest` checks that simultaneous requests (overbooking, double taps, job cap, cancel vs. complete, ratings) leave the data correct.
 - Demo data for a running local instance: `bash scripts/seed-dev-data.sh` (local dev accounts `owner1` / `tech1` / `cust1`). `run-dev.cmd` also creates a local admin, `admin` / `devpass1234`, but only when no `SPRING_DATASOURCE_URL` is set (in-memory H2).

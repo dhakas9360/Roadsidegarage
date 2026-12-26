@@ -221,6 +221,9 @@ public class BookingService {
         if (!technician.getGarage().getId().equals(booking.getGarage().getId())) {
             throw new ForbiddenActionException("This technician does not belong to the booking's garage");
         }
+        if (!technician.isApproved()) {
+            throw new InvalidStateTransitionException("Approve this technician in the Team tab before giving them jobs");
+        }
 
         return assignToBooking(booking, technician);
     }
