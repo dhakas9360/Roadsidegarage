@@ -40,7 +40,18 @@ public class Booking {
     @Enumerated(EnumType.STRING)
     private BookingStatus status;
 
-    // price snapshot at the time of booking, looked up from GarageServicePrice
+    // set when this booking is a tow; the repair that follows is a booking of its own (towedByBookingId)
+    @OneToOne(cascade = CascadeType.ALL)
+    @JoinColumn(name = "tow_id")
+    private Tow tow;
+
+    // the tow that brought the vehicle to this garage: the repair is done there, nobody drives to the customer
+    private Long towedByBookingId;
+
+    // the technician closed it because it can't be fixed at the roadside (status CANCELLED, nothing to pay)
+    private boolean needsTow = false;
+
+    // price snapshot at the time of booking, looked up from GarageServicePrice. For a tow: once a destination is agreed
     private Double quotedPrice;
 
     // where the technician needs to go to do the fix
@@ -77,4 +88,15 @@ public class Booking {
     private String technicianName;
     @Transient
     private String technicianPhone;
+
+    /** The vehicle is already at the garage, so there's no trip to the customer to track. */
+    public boolean isAtGarage() {
+        return towedByBookingId != null;
+    }
+
+    /** "flat tyre", "towing", or "repair" when nobody knows yet what's wrong. For use in a sentence. */
+    public String jobLabel() {
+        if (tow != null) return "towing";
+        return faultType == null ? "repair" : faultType.getName().replace("_", " ").toLowerCase();
+    }
 }

@@ -35,6 +35,9 @@ public class GarageMember {
     // false = asked to join, waiting for the owner: gets no jobs and sees no customer details
     private boolean approved = false;
 
+    // the owner lets them drive the tow truck: only they get towing jobs
+    private boolean canTow = false;
+
     // whether the technician is currently able to accept new jobs
     private boolean available = true;
 

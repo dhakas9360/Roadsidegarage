@@ -3,22 +3,28 @@ package com.example.Garage.service;
 import com.example.Garage.Model.Booking;
 import com.example.Garage.Model.Garage;
 import com.example.Garage.Model.GarageMember;
+import com.example.Garage.Repository.BookingRepo;
 import com.example.Garage.Repository.GarageMemberRepo;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class AssignmentService {
 
     private final GarageMemberRepo garageMemberRepo;
+    private final BookingRepo bookingRepo;
+    @lombok.Getter
     private final int maxActiveJobs;
 
-    public AssignmentService(GarageMemberRepo garageMemberRepo,
+    public AssignmentService(GarageMemberRepo garageMemberRepo, BookingRepo bookingRepo,
                              @Value("${garage.assignment.max-active-jobs:3}") int maxActiveJobs) {
         this.garageMemberRepo = garageMemberRepo;
+        this.bookingRepo = bookingRepo;
         this.maxActiveJobs = maxActiveJobs;
     }
 
@@ -29,16 +35,27 @@ public class AssignmentService {
      * technician doesn't receive every job while others sit idle.
      * Returns null if no technician has capacity — the booking then waits in the
      * UNASSIGNED queue and is auto-dispatched once someone frees up.
+     *
+     * Only tow drivers get tows, and someone out with the truck gets nothing else until they're back.
+     * For a tow the least busy driver goes first: the customer is stuck and can't wait for other jobs.
      */
     public GarageMember assignTechnician(Booking booking) {
         Garage garage = booking.getGarage();
-        List<GarageMember> candidates = garageMemberRepo.findByGarageAndAvailableTrueAndApprovedTrue(garage).stream()
+        boolean tow = booking.getTow() != null;
+        Set<Long> towing = new HashSet<>(bookingRepo.findTechniciansWithTow(garage.getId(), BookingService.TECHNICIAN_ACTIVE_STATUSES));
+        Comparator<GarageMember> bestRated = Comparator.comparing((GarageMember m) -> m.getRating() == null ? 0.0 : m.getRating()).reversed();
+        Comparator<GarageMember> leastBusy = Comparator.comparing(AssignmentService::activeJobs);
+        return garageMemberRepo.findByGarageAndAvailableTrueAndApprovedTrue(garage).stream()
                 .filter(m -> activeJobs(m) < maxActiveJobs)
-                .sorted(Comparator.comparing((GarageMember m) -> m.getRating() == null ? 0.0 : m.getRating()).reversed()
-                        .thenComparing(AssignmentService::activeJobs)
-                        .thenComparing(GarageMember::getId))
-                .toList();
-        return candidates.isEmpty() ? null : candidates.get(0);
+                .filter(m -> !towing.contains(m.getId()))
+                .filter(m -> !tow || m.isCanTow())
+                .min((tow ? leastBusy.thenComparing(bestRated) : bestRated.thenComparing(leastBusy)).thenComparing(GarageMember::getId))
+                .orElse(null);
+    }
+
+    /** Has a tow that isn't finished yet. */
+    public boolean isTowing(GarageMember technician) {
+        return bookingRepo.findTechniciansWithTow(technician.getGarage().getId(), BookingService.TECHNICIAN_ACTIVE_STATUSES).contains(technician.getId());
     }
 
     private static int activeJobs(GarageMember m) {

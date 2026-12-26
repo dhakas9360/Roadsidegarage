@@ -23,6 +23,7 @@ public class JobController {
 
     private final BookingRepo bookingRepo;
     private final JobService jobService;
+    private final com.example.Garage.service.BookingService bookingService;
     private final CurrentUserService currentUserService;
     private final BookingContactEnricher contactEnricher;
     private final com.example.Garage.service.BookingListService bookingLists;
@@ -33,7 +34,9 @@ public class JobController {
     public ResponseEntity<List<Booking>> myAssignedJobs(@RequestParam(required = false) Long before,
                                                         @RequestParam(required = false) Integer size) {
         var technician = jobService.getTechnicianForUser(currentUserService.getCurrentUserId());
-        return bookingLists.ofTechnician(technician.getId(), before, size).toResponse();
+        var page = bookingLists.ofTechnician(technician.getId(), before, size);
+        contactEnricher.revealGaragePhones(page.items());
+        return page.toResponse();
     }
 
     @GetMapping("/summary")
@@ -55,6 +58,13 @@ public class JobController {
     @PreAuthorize("hasAuthority('ROLE_GARAGE_MEMBER')")
     public ResponseEntity<?> acceptJob(@PathVariable Long id) {
         return ResponseEntity.ok(contactEnricher.enrich(jobService.acceptJob(id, currentUserService.getCurrentUserId())));
+    }
+
+    /** It can't be fixed at the roadside: closes this visit without a charge, and tells the customer to get a tow truck. */
+    @PatchMapping("/{id}/needs-tow")
+    @PreAuthorize("hasAuthority('ROLE_GARAGE_MEMBER')")
+    public ResponseEntity<?> needsTow(@PathVariable Long id) {
+        return ResponseEntity.ok(contactEnricher.enrich(bookingService.closeAsNeedsTow(id, currentUserService.getCurrentUserId())));
     }
 
     /** IN_PROGRESS -> COMPLETED; requires the customer's 4-digit completion code. */

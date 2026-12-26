@@ -103,9 +103,9 @@ Several booking rules are "check, then write": the garage's daily limit, one act
 - Placing a booking also **locks the vehicle**, so repeated taps, even at two garages, give one booking.
 - The loser gets a normal answer (409 "Slot unavailable", "already has an active booking", "Cannot cancel a booking that is COMPLETED", ...), never a corrupted counter.
 - `@DynamicUpdate` on `Booking`, `Garage` and `GarageMember` makes Hibernate write only the changed columns, so a technician's frequent GPS update can't overwrite their job counter. `spring.jpa.open-in-view=false` makes each transaction read rows fresh after taking its lock.
-- **When adding a new operation:** take the lock first, before reading what you're about to check. Lock at most one garage per transaction, and a vehicle only after its garage, so locks can't deadlock.
+- **When adding a new operation:** take the lock first, before reading what you're about to check. Lock at most one garage per transaction, and a vehicle only after its garage, so locks can't deadlock. The one exception is finishing a tow, which starts a booking at a second garage: `lockGaragesOfBooking` locks both, always the lower id first.
 
-`ConcurrentBookingTest` fires these scenarios from parallel threads at the real app on a real PostgreSQL and checks the database afterwards: daily limit, double-tap, job cap, cancel vs. complete, duplicate and simultaneous ratings, and that every technician's job counter matches their open bookings.
+`ConcurrentBookingTest` fires these scenarios from parallel threads at the real app on a real PostgreSQL and checks the database afterwards: daily limit, double-tap, job cap, one tow per driver, tows in both directions between two garages, cancel vs. complete, duplicate and simultaneous ratings, and that every technician's job counter matches their open bookings.
 
 ### Rate limiting
 
@@ -172,9 +172,21 @@ The static frontend (`src/main/resources/static/js/`) is a small SPA with no bun
 - Rate a completed job (stars + comment)
 - Vehicle management (add/list vehicles)
 
+### 🛻 Towing
+For a vehicle that can't be fixed at the roadside. A tow and the repair after it are **two bookings**: the garage with the truck earns the towing money, the garage that repairs the vehicle earns the repair money (it can be the same garage).
+1. The customer picks "It needs towing" on Get help, or a technician at the roadside taps **Needs towing** (that visit closes with nothing to pay). Engine, gearbox and accident jobs are *workshop jobs*: they can't be booked for the roadside, only reached by towing
+2. The customer sees nearby tow trucks with their rate ("₹800 for the first 5 km, then ₹25 per km") and picks one. They can say where it should go, or leave it to the driver
+3. The driver looks at the vehicle and **suggests a garage**: garages that have a price for that problem come first. They can also type a garage that isn't on Mechloo
+4. The customer sees the garage, its rating, the distance and the total price, and taps **Agree** or chooses another. The garage's owner confirms it can take the vehicle; one that says no isn't offered again for this tow
+5. Only then can the driver tap **It's on the truck**. The customer follows the truck on the map to the garage and gives the driver their completion code there
+6. If the garage is on Mechloo, the repair booking starts there by itself, at the price that was shown
+
+A garage appears as a tow truck once its owner has **set towing prices** (Prices tab) *and* **marked a technician as tow driver** (Team tab). Tow jobs go only to those drivers, one at a time, and a driver who is out with the truck gets no other jobs. Tows don't count towards the garage's daily limit.
+
 ### 🏠 Garage Owner
 - Create garages (location, daily capacity)
-- Set prices per fault-type × vehicle-type combination
+- Set prices per fault-type × vehicle-type combination, and towing prices per vehicle type
+- Mark who drives the tow truck, and answer "Can you take this vehicle?" when a driver wants to bring one
 - **Approve or decline technicians** who ask to join, and see the team's phone numbers and workload
 - View all bookings for a garage; manually assign a technician or retry auto-assignment for unassigned bookings; cancel bookings
 - Monthly "Employee of the Month" leaderboard by average rating
@@ -225,6 +237,13 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 | GET | `/api/garages/{id}/prices` | any | List prices for a garage |
 | POST | `/api/garages/{id}/prices` | Owner (own garage) | Set/update a fault×vehicle price |
 
+### Towing prices — `/api/garages/{garageId}/tow-prices`
+| Method | Path | Role | Description |
+|---|---|---|---|
+| GET | `/api/garages/{id}/tow-prices` | any | What a garage charges to tow each vehicle type |
+| PUT | `/api/garages/{id}/tow-prices` | Owner (own garage) | Set/update one: `{vehicleTypeId, basePrice, includedKm, perKm}` |
+| DELETE | `/api/garages/{id}/tow-prices/{vehicleTypeId}` | Owner (own garage) | Stop towing that vehicle type |
+
 ### Fault types / Vehicle types
 | Method | Path | Role | Description |
 |---|---|---|---|
@@ -251,6 +270,22 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 | POST | `/api/bookings/{id}/rate` | Customer | Rate a completed job |
 | GET | `/api/bookings/{id}/tracking` | Customer or Owner | Technician's live position, distance and ETA (while en route / in progress) |
 
+### Towing — `/api/tows`
+`{id}` is the tow's booking id. Accepting, completing, cancelling, rating and tracking a tow use the booking and job endpoints.
+
+| Method | Path | Role | Description |
+|---|---|---|---|
+| GET | `/api/tows/nearby?lat=&lng=&vehicleTypeId=` | Customer | Garages that can tow this type of vehicle, with their rate and whether a driver is free |
+| POST | `/api/tows` | Customer | Ask for a tow truck, with or without a destination |
+| GET | `/api/tows/{id}/garages` | Customer or driver | Garages it could go to, those that list a price for the problem first |
+| PUT | `/api/tows/{id}/destination` | Customer or driver | Choose or suggest a garage, or any other place |
+| PATCH | `/api/tows/{id}/agree?proposal=` | Customer | Agree to the destination and its price |
+| PATCH | `/api/tows/{id}/garage-answer?proposal=&accept=` | Owner (that garage) | Say whether the garage can take the vehicle |
+| PATCH | `/api/tows/{id}/load` | Driver | The vehicle is on the truck (needs both yeses) |
+| GET | `/api/tows/incoming?garageId=` | Owner (own garage) | Vehicles a driver wants to bring, or is bringing |
+
+`proposal` is a number that goes up with every new destination, so nobody can agree to one they haven't seen.
+
 ### Jobs — `/api/jobs` *(Technician)*
 | Method | Path | Description |
 |---|---|---|
@@ -259,6 +294,7 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 | PATCH | `/api/jobs/{id}/depart` | Assigned → En route ("on my way") |
 | PATCH | `/api/jobs/{id}/accept` | Assigned / En route → In Progress ("arrived") |
 | PATCH | `/api/jobs/{id}/complete` | In Progress → Completed; body `{"code":"1234"}` = the customer's completion code (5 wrong tries → a new code is issued) |
+| PATCH | `/api/jobs/{id}/needs-tow` | Close a roadside visit that needs a tow truck instead, without a charge |
 | PUT | `/api/jobs/location` | Report the technician's GPS position `{latitude, longitude}` |
 
 ### Garage members (technicians) — `/api/garage-members`
@@ -269,6 +305,7 @@ All endpoints except `/auth/**` and static assets require `Authorization: Bearer
 | DELETE | `/api/garage-members/me` | Technician | Take back your own request |
 | PATCH | `/api/garage-members/{id}/approve` | Owner (own garage) | Accept a request; they can get jobs from now on |
 | DELETE | `/api/garage-members/{id}` | Owner (own garage) | Decline a request |
+| PATCH | `/api/garage-members/{id}/tow-driver?canTow=` | Owner (own garage) | Whether this technician drives the tow truck |
 | GET | `/api/garage-members/available-technicians` | Owner | Technicians not yet linked to any garage |
 | GET | `/api/garage-members/garage/{id}` | Owner (own garage) | The team and open requests, with phone numbers |
 | GET | `/api/garage-members/me` | Technician | Own technician profile |
@@ -326,6 +363,10 @@ erDiagram
     FAULT_TYPES ||--o{ GARAGE_SERVICE_PRICES : "priced for"
     VEHICLE_TYPES ||--o{ GARAGE_SERVICE_PRICES : "priced for"
     VEHICLE_TYPES ||--o{ VEHICLES : classifies
+    GARAGES ||--o{ GARAGE_TOW_PRICES : "tows for"
+    VEHICLE_TYPES ||--o{ GARAGE_TOW_PRICES : "priced for"
+    BOOKINGS |o--o| TOWS : "is a tow"
+    GARAGES ||--o{ TOWS : "destination of"
     GARAGES ||--o{ BOOKINGS : receives
     VEHICLES ||--o{ BOOKINGS : "booked for"
     FAULT_TYPES ||--o{ BOOKINGS : "fault of"
@@ -366,6 +407,7 @@ erDiagram
         double latitude
         double longitude
         boolean available
+        boolean canTow "drives the tow truck"
         int activeJobs
         double rating
         int ratingCount
@@ -386,6 +428,7 @@ erDiagram
         Long id PK
         string name UK "BATTERY_ISSUE / FLAT_TYRE / BRAKE_PROBLEM / ..."
         string description
+        boolean workshopOnly "only fixed at a garage"
     }
     GARAGE_SERVICE_PRICES {
         Long id PK
@@ -394,8 +437,32 @@ erDiagram
         Long vehicleTypeId FK
         double price
     }
+    GARAGE_TOW_PRICES {
+        Long id PK
+        Long garageId FK
+        Long vehicleTypeId FK
+        double basePrice
+        double includedKm
+        double perKm
+    }
+    TOWS {
+        Long id PK
+        double basePrice "the rate when booked, with includedKm and perKm"
+        Long dropGarageId FK "nullable"
+        string dropName "with address and position"
+        double km
+        double price
+        double repairPrice "nullable"
+        int proposal
+        boolean customerAgreed
+        boolean garageAgreed
+        datetime loadedAt
+    }
     BOOKINGS {
         Long id PK
+        Long towId FK_UK "nullable, set on a tow"
+        Long towedByBookingId FK "nullable, the tow before this repair"
+        boolean needsTow
         Long userId FK
         Long garageId FK
         Long vehicleId FK
@@ -433,7 +500,8 @@ erDiagram
   - `V2__admin_panel.sql` adds the admin columns and drops the old `bookings_status_check` constraint (which the removed `SchemaPatcher` used to drop on every start).
   - `V3__indexes.sql` adds indexes only; no data changes.
   - `V4__technician_approval.sql` adds `garage_members.approved`; everyone already on a team stays approved.
-  - **To change the schema:** change the entity *and* add a new file `V5__what_changed.sql` (the next number). Never edit a migration that has already been deployed: Flyway checks their checksums and will refuse to start. Write SQL that PostgreSQL and H2 both accept, then run `./mvnw test`: `PostgresMigrationTest` runs every migration on a real PostgreSQL.
+  - `V5__towing.sql` adds towing: `garage_tow_prices`, `tows`, `tow_refusals`, and new columns on `bookings`, `garage_members` and `fault_types`. It only adds; existing rows stay as they are.
+  - **To change the schema:** change the entity *and* add a new file `V6__what_changed.sql` (the next number). Never edit a migration that has already been deployed: Flyway checks their checksums and will refuse to start. Write SQL that PostgreSQL and H2 both accept, then run `./mvnw test`: `TowingFlowTest` follows a tow from the request to the repair, and tries what each side isn't allowed to do. `PostgresMigrationTest` runs every migration on a real PostgreSQL.
 
 ---
 
@@ -451,6 +519,10 @@ Notifications are written synchronously (inline, same request thread) by `Notifi
 | Technician arrives and starts | Customer (includes their completion code) |
 | Job marked complete | Customer (prompted to rate) |
 | Job rated | Technician |
+| Roadside visit ends in "needs towing" | Customer + garage owner |
+| Driver suggests a garage | Customer + that garage's owner |
+| That garage says yes or no | Customer + driver |
+| Vehicle is on the truck | Customer + the garage it goes to |
 | Booking cancelled by an admin | Customer + garage owner + technician |
 | Garage suspended / reinstated by an admin | Garage owner |
 
@@ -481,9 +553,9 @@ src/main/resources/
         ├── components/       Shared UI (Layout, TopBar, BottomNav, Button, ...)
         └── pages/
             ├── Login.js, Register.js, Profile.js, Notifications.js
-            ├── customer/      Home, GarageResults, MyBookings, Vehicles, RateBooking
-            ├── owner/         MyGarages, CreateGarage, GarageDetail + tabs/
-            └── technician/    MyJobs
+            ├── customer/      GetHelp + gethelp/, TowTrucks, TowPanel, MyBookings, Vehicles, RateBooking
+            ├── owner/         MyGarages, CreateGarage, GarageDetail + tabs/, IncomingTows
+            └── technician/    MyJobs, DriverTow
 ```
 
 ---
@@ -551,6 +623,8 @@ The included `Dockerfile` is a multi-stage build (Maven build stage → slim JRE
 - **Fully synchronous backend** — no `@Async`, scheduled jobs, or message queues. Booking placement, technician assignment, and notification writes all happen inline in one request. The AI call is a blocking HTTP request, so a slow answer holds a server thread for up to `AI_TIMEOUT_SECONDS`.
 - **Single-instance live updates** — the SSE connections are held in server memory, so running more than one app instance would need a shared message bus (e.g. Redis pub/sub) to fan events out.
 - **ETA is an estimate** — straight-line distance × 1.3 at ~25 km/h, not a routing engine.
+- **Tow distances are estimates** too: straight line × 1.3. The price is fixed once the customer agrees, so a longer drive costs them nothing extra.
+- **No charge for a visit that ends in "needs towing"**, and no screen to enter a price after an inspection: a repair at a garage without a listed price shows "Price after inspection".
 - **One admin level** — every admin can do everything in the panel; there are no finer-grained admin permissions or audit log of admin actions yet.
 - Automated tests (`./mvnw test`): `EndToEndFlowTest`, `LiveTrackingFlowTest` and `AdminPanelFlowTest` drive the full HTTP API (security, validation, services, H2) across customer, owner, technician and admin flows. `SecurityGapsTest` tries what a stranger with a free account might: forging a login, listing users, getting onto a team. `PostgresMigrationTest` runs the Flyway migrations on a real embedded PostgreSQL (no Docker needed), both on an empty database and on a pre-Flyway database full of data. `ConcurrentBookingTest` checks that simultaneous requests (overbooking, double taps, job cap, cancel vs. complete, ratings) leave the data correct.
 - Demo data for a running local instance: `bash scripts/seed-dev-data.sh` (local dev accounts `owner1` / `tech1` / `cust1`). `run-dev.cmd` also creates a local admin, `admin` / `devpass1234`, but only when no `SPRING_DATASOURCE_URL` is set (in-memory H2).

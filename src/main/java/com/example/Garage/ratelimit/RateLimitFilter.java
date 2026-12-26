@@ -54,7 +54,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         } else if (wait == 0 && post && path.startsWith("/api/ai/")) {
             wait = limiter.tryAcquire("ai:" + who, limits.ai());
             message = "You've used the AI suggestion a lot. Please wait %s, or pick the problem yourself.";
-        } else if (wait == 0 && post && path.startsWith("/api/bookings/place")) {
+        } else if (wait == 0 && post && (path.startsWith("/api/bookings/place") || path.equals("/api/tows"))) {
             wait = limiter.tryAcquire("booking:" + who, limits.booking());
             message = "You're placing bookings too quickly. Please wait %s and try again.";
         }

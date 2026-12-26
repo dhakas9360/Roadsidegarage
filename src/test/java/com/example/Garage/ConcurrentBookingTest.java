@@ -305,4 +305,65 @@ class ConcurrentBookingTest {
         assertThat(db.queryForObject("select sum(rating_count) from garage_members where garage_id = ?", Integer.class, garageId)).isEqualTo(8);
         assertThat(db.queryForObject("select rating from garages where id = ?", Double.class, garageId)).isEqualTo(4.0);
     }
+
+    /** Two garages whose trucks bring a vehicle to each other, finished at the same moment: both need both garages. */
+    @Test
+    void finishingTowsInBothDirectionsAtOnceDoesNotDeadlock() throws Exception {
+        Object[] a = towGarage(), b = towGarage();
+        List<Object[]> tows = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            tows.add(loadedTow(a, b));
+            tows.add(loadedTow(b, a));
+        }
+
+        List<Integer> statuses = together(tows.size(), i -> () -> call("PATCH", "/api/jobs/" + tows.get(i)[1] + "/complete",
+                (String) tows.get(i)[0], Map.of("code", tows.get(i)[2])));
+
+        assertThat(statuses).as("every tow finished").containsOnly(200);
+        assertThat(db.queryForObject("select count(*) from bookings where garage_id in (?, ?) and towed_by_booking_id is not null", Long.class, a[1], b[1]))
+                .as("one repair per tow").isEqualTo(10);
+        assertCountersMatchBookings();
+    }
+
+    @Test
+    void oneTowDriverNeverGetsTwoTowsAtOnce() throws Exception {
+        Object[] g = towGarage();
+        towDriver((long) g[1]);
+        List<Object[]> customers = new ArrayList<>();
+        for (int i = 0; i < 10; i++) customers.add(customer());
+        List<Integer> statuses = together(10, i -> () -> tow(customers.get(i), (long) g[1]));
+        assertThat(count(statuses, 200)).isEqualTo(10);
+        assertThat(db.queryForObject("select count(*) from bookings where garage_id = ? and status = 'ASSIGNED'", Long.class, g[1])).isEqualTo(1);
+        assertCountersMatchBookings();
+    }
+
+    static Object[] towGarage() throws Exception {
+        Object[] g = garage(50);
+        assertThat(call("PUT", "/api/garages/" + g[1] + "/tow-prices", (String) g[0], Map.of("vehicleTypeId", vtype, "basePrice", 800, "includedKm", 5, "perKm", 20)).status()).isEqualTo(200);
+        return g;
+    }
+
+    static String towDriver(long garageId) throws Exception {
+        String t = technician(garageId);
+        db.update("update garage_members set can_tow = true where garage_id = ?", garageId);
+        return t;
+    }
+
+    static Resp tow(Object[] customer, long garageId) throws Exception {
+        return call("POST", "/api/tows", (String) customer[0], Map.of("garageId", garageId, "vehicleId", customer[1], "appointmentDate", LocalDate.now().toString(),
+                "serviceAddress", "Km 4", "serviceLatitude", 12.97, "serviceLongitude", 77.59));
+    }
+
+    /** A new driver at `from` with a vehicle for `to` on the truck; returns [driver token, booking id, completion code]. */
+    static Object[] loadedTow(Object[] from, Object[] to) throws Exception {
+        String driver = towDriver((long) from[1]);
+        Object[] c = customer();
+        long id = tow(c, (long) from[1]).body().get("id").asLong();
+        assertThat(call("PATCH", "/api/jobs/" + id + "/accept", driver, null).status()).isEqualTo(200);
+        assertThat(call("PUT", "/api/tows/" + id + "/destination", (String) c[0], Map.of("garageId", to[1])).status()).isEqualTo(200);
+        assertThat(call("PATCH", "/api/tows/" + id + "/garage-answer?accept=true&proposal=1", (String) to[0], null).status()).isEqualTo(204);
+        assertThat(call("PATCH", "/api/tows/" + id + "/load", driver, null).status()).isEqualTo(200);
+        String code = db.queryForObject("select completion_otp from bookings where id = ?", String.class, id);
+        return new Object[]{driver, id, code};
+    }
 }

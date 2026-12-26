@@ -7,7 +7,7 @@ import StatusBadge from "../../../components/StatusBadge.js";
 import { RatingStars } from "../../../components/RatingStars.js";
 import { SkeletonList, EmptyState } from "../../../components/Spinner.js";
 import { api } from "../../../api.js";
-import { ACTIVE_STATUSES, TRACKABLE_STATUSES, humanize, money, friendlyDate, poll } from "../../../lib/format.js";
+import { ACTIVE_STATUSES, humanize, isTrackable, jobTitle, priceText, friendlyDate, poll } from "../../../lib/format.js";
 import { useLive } from "../../../live.js";
 import TrackingMap from "../../../components/TrackingMap.js";
 import usePages from "../../../lib/usePages.js";
@@ -75,13 +75,17 @@ export default function BookingsTab({ garageId, onChange }) {
   const retryAutoAssign = (id) =>
     run(id, async () => {
       const result = await api.patch(`/api/bookings/${id}/reassign`);
-      if (result.status === "UNASSIGNED") setNotice("Every technician is offline or at their job limit. The booking will be assigned automatically when someone frees up.");
+      if (result.status === "UNASSIGNED" && result.tow) setNotice("No tow driver is free. The tow will be assigned automatically when one is.");
+      else if (result.status === "UNASSIGNED") setNotice("Every technician is offline or at their job limit. The booking will be assigned automatically when someone frees up.");
     });
 
   const assignPicked = (id) => {
     if (!picked[id]) return setError("Pick a technician first.");
     return run(id, () => api.patch(`/api/bookings/${id}/assign?technicianId=${picked[id]}`));
   };
+
+  // only tow drivers can take a tow
+  const canDo = (b) => (b.tow ? technicians.filter((t) => t.canTow) : technicians);
 
   if (pages.loading || (!summary && !error)) return html`<${SkeletonList} count=${2} />`;
 
@@ -110,43 +114,46 @@ export default function BookingsTab({ garageId, onChange }) {
         <article key=${b.id} className="card fade-in">
           <div className="card-row top">
             <div style=${{ minWidth: 0 }}>
-              <p className="card-title">${humanize(b.faultType.name)}</p>
+              <p className="card-title">${jobTitle(b)}</p>
               <p className="card-sub">#${b.id} · ${friendlyDate(b.appointmentDate)} · ${humanize(b.vehicle.vehicleType.name)}${b.vehicle.model ? ` ${b.vehicle.model}` : ""}</p>
             </div>
-            <${StatusBadge} status=${b.status} />
+            <${StatusBadge} booking=${b} />
           </div>
           <div className="meta-list">
             <span className="meta">
               <${Icon} name="user" size=${15} /><span>${b.customerName || "Customer"}</span>
               ${b.customerPhone && html`<span className="meta-sep">·</span><a href=${`tel:${b.customerPhone}`}>${b.customerPhone}</a>`}
             </span>
-            ${b.serviceAddress && html`<span className="meta"><${Icon} name="pin" size=${15} /> ${b.serviceAddress}</span>`}
+            ${b.atGarage && html`<span className="meta"><${Icon} name="garage" size=${15} /> The vehicle was towed to your garage</span>`}
+            ${b.serviceAddress && !b.atGarage && html`<span className="meta"><${Icon} name="pin" size=${15} /> ${b.serviceAddress}</span>`}
+            ${b.tow && html`<span className="meta"><${Icon} name="truck" size=${15} /> ${b.tow.name ? `To ${b.tow.name}, ${b.tow.km} km` : "The driver will suggest a garage"}</span>`}
+            ${b.needsTow && html`<span className="meta"><${Icon} name="alert" size=${15} /> Couldn't be fixed at the roadside</span>`}
             ${b.technicianName && html`<span className="meta"><${Icon} name="wrench" size=${15} /> ${b.technicianName}</span>`}
             ${b.status === "RATED" && html`<span className="meta"><${RatingStars} value=${b.rating} />${b.ratingComment && html`<span className="muted">“${b.ratingComment}”</span>`}</span>`}
           </div>
 
-          ${TRACKABLE_STATUSES.has(b.status) &&
+          ${isTrackable(b) &&
           html`
             <div style=${{ marginTop: 10 }}>
               <${Button} size="sm" variant="ghost" icon="navigate" onClick=${() => setMapFor(mapFor === b.id ? null : b.id)}>
-                ${mapFor === b.id ? "Hide live map" : "Track technician"}
+                ${mapFor === b.id ? "Hide live map" : b.tow ? "Track the truck" : "Track technician"}
               <//>
             </div>
-            ${mapFor === b.id && html`<${TrackingMap} bookingId=${b.id} status=${b.status} compact />`}
+            ${mapFor === b.id && html`<${TrackingMap} booking=${b} compact />`}
           `}
 
           ${b.status === "UNASSIGNED" &&
           html`
             <div className="alert alert-warning" style=${{ marginTop: 12, marginBottom: 10 }}>
-              <span className="alert-text">Waiting for a technician. Assign one now, or it'll be picked up automatically when someone frees up.</span>
+              <span className="alert-text">Waiting for a ${b.tow ? "tow driver" : "technician"}. Assign one now, or it'll be picked up automatically when someone frees up.</span>
             </div>
-            ${technicians.length === 0
-              ? html`<p className="hint">No technicians in this garage yet — add one from the Team tab.</p>`
+            ${canDo(b).length === 0
+              ? html`<p className="hint">${b.tow ? "Nobody on your team is a tow driver. Switch that on for someone in the Team tab." : "No technicians in this garage yet — add one from the Team tab."}</p>`
               : html`
                   <div className="input-row">
                     <select className="input" aria-label="Technician" value=${picked[b.id] || ""} onChange=${(e) => setPicked({ ...picked, [b.id]: e.target.value })}>
-                      <option value="">Choose technician…</option>
-                      ${technicians.map(
+                      <option value="">${b.tow ? "Choose driver…" : "Choose technician…"}</option>
+                      ${canDo(b).map(
                         (t) => html`<option key=${t.id} value=${t.id}>${t.username || `Tech #${t.userId}`} — ${t.available ? "online" : "offline"}, ${t.activeJobs || 0} active</option>`
                       )}
                     </select>
@@ -159,8 +166,9 @@ export default function BookingsTab({ garageId, onChange }) {
           `}
 
           <div className="card-footer">
-            <span className="price-sm">${money(b.quotedPrice)}</span>
+            <span className="price-sm">${priceText(b)}</span>
             ${ACTIVE_STATUSES.has(b.status) &&
+            !b.tow?.loadedAt &&
             html`<${ConfirmButton} size="sm" confirmLabel="Confirm cancel" loading=${busyId === b.id} onConfirm=${() => cancel(b.id)}>Cancel booking<//>`}
           </div>
         </article>

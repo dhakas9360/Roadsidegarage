@@ -9,6 +9,7 @@ import com.example.Garage.exception.InvalidStateTransitionException;
 import com.example.Garage.exception.ResourceNotFoundException;
 import com.example.Garage.exception.BadRequestException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
 @Service
 @RequiredArgsConstructor
@@ -51,30 +53,16 @@ public class BookingService {
 
         Garage garage = garageRepo.findById(garageId)
                 .orElseThrow(() -> new ResourceNotFoundException("Garage not found"));
-        if (garage.isSuspended()) {
-            throw new InvalidStateTransitionException("This garage isn't accepting bookings right now. Please choose another garage.");
-        }
-
         Vehicle vehicle = vehicleRepo.findById(vehicleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found"));
-        if (!vehicle.getUserId().equals(currentUserId)) {
-            throw new ForbiddenActionException("This vehicle does not belong to you");
-        }
-
         FaultType faultType = faultTypeRepo.findById(faultTypeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Fault type not found"));
-
-        // one day of grace so a customer whose local "today" is behind the server's timezone isn't rejected
-        if (date.isBefore(LocalDate.now().minusDays(1))) {
-            throw new BadRequestException("Appointment date cannot be in the past");
+        checkCanBook(garage, vehicle, currentUserId, date);
+        if (faultType.isWorkshopOnly()) {
+            throw new BadRequestException("This can only be fixed at a garage. Ask for towing instead.");
         }
 
-        if (bookingRepo.existsByVehicle_IdAndStatusIn(vehicleId, ACTIVE_STATUSES)) {
-            throw new InvalidStateTransitionException(
-                    "This vehicle already has an active booking. Cancel it or wait until it's completed.");
-        }
-
-        long activeCount = bookingRepo.countByGarageAndAppointmentDateAndStatusNot(garage, date, BookingStatus.CANCELLED);
+        long activeCount = bookingRepo.countByGarageAndAppointmentDateAndStatusNotAndTowIsNull(garage, date, BookingStatus.CANCELLED);
         if (garage.getDailyCapacity() != null && activeCount >= garage.getDailyCapacity()) {
             throw new GarageFullException("Slot unavailable for this date!");
         }
@@ -95,6 +83,31 @@ public class BookingService {
         booking.setServiceAddress(serviceAddress);
         booking.setServiceLatitude(serviceLatitude);
         booking.setServiceLongitude(serviceLongitude);
+        return submit(booking);
+    }
+
+    /** What every new booking has to pass, a repair as well as a tow. */
+    void checkCanBook(Garage garage, Vehicle vehicle, Long customerId, LocalDate date) {
+        if (garage.isSuspended()) {
+            throw new InvalidStateTransitionException("This garage isn't accepting bookings right now. Please choose another garage.");
+        }
+        if (!vehicle.getUserId().equals(customerId)) {
+            throw new ForbiddenActionException("This vehicle does not belong to you");
+        }
+        // one day of grace so a customer whose local "today" is behind the server's timezone isn't rejected
+        if (date.isBefore(LocalDate.now().minusDays(1))) {
+            throw new BadRequestException("Appointment date cannot be in the past");
+        }
+        if (bookingRepo.existsByVehicle_IdAndStatusIn(vehicle.getId(), ACTIVE_STATUSES)) {
+            throw new InvalidStateTransitionException(
+                    "This vehicle already has an active booking. Cancel it or wait until it's completed.");
+        }
+    }
+
+    /** Saves a new booking and gives it to a technician, or queues it. The garage must be locked. */
+    Booking submit(Booking booking) {
+        Garage garage = booking.getGarage();
+        Long customerId = booking.getUserId();
         booking.setCreatedAt(LocalDateTime.now());
         booking.setStatus(BookingStatus.PENDING);
 
@@ -106,14 +119,75 @@ public class BookingService {
         } else {
             saved.setStatus(BookingStatus.UNASSIGNED);
             saved = bookingRepo.save(saved);
-            notificationService.notify(currentUserId,
-                    "Your booking at " + garage.getName() + " is pending — we're finding you a technician.", saved.getId());
+            notificationService.notify(customerId, saved.getTow() != null
+                    ? "Your tow request at " + garage.getName() + " is pending. You'll get the next free tow driver."
+                    : "Your booking at " + garage.getName() + " is pending — we're finding you a technician.", saved.getId());
             notificationService.notify(garage.getOwnerUserId(),
-                    "New booking needs a technician: " + faultType.getName().replace("_", " ").toLowerCase() + " at " + garage.getName() + ".",
+                    "New booking needs a " + (saved.getTow() != null ? "tow driver" : "technician") + ": " + saved.jobLabel() + " at " + garage.getName() + ".",
                     saved.getId());
         }
 
         return saved;
+    }
+
+    /**
+     * The vehicle was towed to a garage: the repair starts as a booking of its own there, at the price the
+     * customer saw. The garage said it would take the vehicle, so its daily limit doesn't count here.
+     * Both garages must be locked.
+     */
+    Booking startRepairAfterTow(Booking towBooking) {
+        locks.lockVehicle(towBooking.getVehicle().getId());
+        Tow tow = towBooking.getTow();
+        Booking repair = new Booking();
+        repair.setTowedByBookingId(towBooking.getId());
+        repair.setGarage(tow.getGarage());
+        repair.setVehicle(towBooking.getVehicle());
+        repair.setFaultType(towBooking.getFaultType());
+        // the customer's own "today", which is ahead of the server's (UTC) for part of the day
+        LocalDate today = LocalDate.now();
+        repair.setAppointmentDate(towBooking.getAppointmentDate().isAfter(today) ? towBooking.getAppointmentDate() : today);
+        repair.setUserId(towBooking.getUserId());
+        repair.setQuotedPrice(tow.getRepairPrice());
+        repair.setServiceAddress(tow.getAddress());
+        repair.setServiceLatitude(tow.getLatitude());
+        repair.setServiceLongitude(tow.getLongitude());
+        return submit(repair);
+    }
+
+    /**
+     * The technician is at the vehicle but it can't be fixed there. This closes their visit without a charge, so
+     * they can take other jobs and the customer can ask for a tow truck (which shows its price before booking).
+     */
+    public Booking closeAsNeedsTow(Long bookingId, Long technicianUserId) {
+        locks.lockGarageOfBooking(bookingId);
+        Booking booking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
+        GarageMember member = booking.getAssignedMember();
+        if (member == null || !member.getUserId().equals(technicianUserId)) {
+            throw new ForbiddenActionException("This job is not assigned to you");
+        }
+        if (booking.getStatus() != BookingStatus.IN_PROGRESS || booking.getTow() != null || booking.isAtGarage()) {
+            throw new InvalidStateTransitionException("Only a roadside job you have started can be handed over for towing");
+        }
+        booking.setNeedsTow(true);
+        release(booking);
+        Booking saved = bookingRepo.save(booking);
+        notificationService.notify(saved.getUserId(), "Your technician can't fix the " + saved.jobLabel()
+                + " at the roadside: your vehicle needs towing. There's nothing to pay for this visit. Open My bookings to get a tow truck.", saved.getId());
+        notificationService.notify(saved.getGarage().getOwnerUserId(), "Booking #" + saved.getId() + " at " + saved.getGarage().getName()
+                + " couldn't be fixed at the roadside. The customer was told to get a tow truck.", saved.getId());
+        dispatchWaitingBookings(saved.getGarage().getId());
+        return saved;
+    }
+
+    /** CANCELLED, and the technician has room for another job. */
+    private void release(Booking booking) {
+        GarageMember member = booking.getAssignedMember();
+        if (member != null && TECHNICIAN_ACTIVE_STATUSES.contains(booking.getStatus())) {
+            member.setActiveJobs(Math.max(0, (member.getActiveJobs() == null ? 0 : member.getActiveJobs()) - 1));
+            garageMemberRepo.save(member);
+        }
+        booking.setStatus(BookingStatus.CANCELLED);
     }
 
     public Booking cancelBooking(Long bookingId, Long currentUserId) {
@@ -150,15 +224,19 @@ public class BookingService {
             throw new InvalidStateTransitionException("Cannot cancel a booking that is " + booking.getStatus());
         }
 
-        GarageMember member = booking.getAssignedMember();
-        if (member != null && TECHNICIAN_ACTIVE_STATUSES.contains(booking.getStatus())) {
-            member.setActiveJobs(Math.max(0, (member.getActiveJobs() == null ? 0 : member.getActiveJobs()) - 1));
-            garageMemberRepo.save(member);
+        Tow tow = booking.getTow();
+        if (tow != null && tow.getLoadedAt() != null && by != CancelledBy.ADMIN) {
+            throw new InvalidStateTransitionException("The vehicle is already on the truck, on the way to " + tow.getName() + ". Call the driver if something changed.");
         }
 
-        booking.setStatus(BookingStatus.CANCELLED);
+        GarageMember member = booking.getAssignedMember();
+        release(booking);
         Booking saved = bookingRepo.save(booking);
 
+        if (tow != null && tow.getGarage() != null && !tow.getGarage().getId().equals(saved.getGarage().getId())) {
+            notificationService.notify(tow.getGarage().getOwnerUserId(),
+                    "The " + TowService.vehicleLabel(saved) + " isn't coming to " + tow.getGarage().getName() + ": the tow was cancelled.", saved.getId());
+        }
         if (by != CancelledBy.CUSTOMER) {
             notificationService.notify(saved.getUserId(),
                     "Your booking at " + saved.getGarage().getName() + " was cancelled by " + by.label + ".", saved.getId());
@@ -184,18 +262,27 @@ public class BookingService {
      * Called whenever technician capacity may have appeared — a technician joins, comes back online,
      * finishes a job, or has a job cancelled — so customers don't sit waiting for the owner to press
      * "retry" manually. Returns the bookings that got assigned.
+     *
+     * Tows and repairs are separate queues, because not every technician can do both: a tow that waits for a
+     * driver must not hold up the repairs behind it, or the other way round. Tows go first.
      */
     @Transactional
     public List<Booking> dispatchWaitingBookings(Long garageId) {
         locks.lockGarage(garageId); // no-op if this transaction already holds it
         List<Booking> dispatched = new ArrayList<>();
+        dispatchQueue(dispatched, limit -> bookingRepo.findByGarage_IdAndStatusAndTowIsNotNullOrderByCreatedAtAsc(garageId, BookingStatus.UNASSIGNED, limit));
+        dispatchQueue(dispatched, limit -> bookingRepo.findByGarage_IdAndStatusAndTowIsNullOrderByCreatedAtAsc(garageId, BookingStatus.UNASSIGNED, limit));
+        return dispatched;
+    }
+
+    private void dispatchQueue(List<Booking> dispatched, Function<Limit, List<Booking>> queue) {
         while (true) {
             // a few at a time: a long queue isn't loaded just to find nobody is free. Assigned ones leave the queue.
-            List<Booking> next = bookingRepo.findByGarage_IdAndStatusOrderByCreatedAtAsc(garageId, BookingStatus.UNASSIGNED, org.springframework.data.domain.Limit.of(20));
-            if (next.isEmpty()) return dispatched;
+            List<Booking> next = queue.apply(Limit.of(20));
+            if (next.isEmpty()) return;
             for (Booking waiting : next) {
                 GarageMember technician = assignmentService.assignTechnician(waiting);
-                if (technician == null) return dispatched; // nobody available, the rest keep waiting
+                if (technician == null) return; // nobody available, the rest keep waiting
                 dispatched.add(assignToBooking(waiting, technician));
             }
         }
@@ -223,6 +310,12 @@ public class BookingService {
         }
         if (!technician.isApproved()) {
             throw new InvalidStateTransitionException("Approve this technician in the Team tab before giving them jobs");
+        }
+        if (booking.getTow() != null && !technician.isCanTow()) {
+            throw new InvalidStateTransitionException("This technician isn't a tow driver. Switch that on in the Team tab first.");
+        }
+        if (assignmentService.isTowing(technician)) {
+            throw new InvalidStateTransitionException("This technician is out with the tow truck. Pick someone else, or wait until they're back.");
         }
 
         return assignToBooking(booking, technician);
@@ -271,13 +364,19 @@ public class BookingService {
         garageMemberRepo.save(technician);
         Booking saved = bookingRepo.save(booking);
 
-        String faultLabel = saved.getFaultType().getName().replace("_", " ").toLowerCase();
-        notificationService.notify(saved.getUserId(),
-                "Your " + faultLabel + " booking at " + saved.getGarage().getName() + " has been assigned to a technician.",
-                saved.getId());
-        notificationService.notify(technician.getUserId(),
-                "New job: " + faultLabel + (saved.getServiceAddress() != null ? " at " + saved.getServiceAddress() : ""),
-                saved.getId());
+        String where = saved.getServiceAddress() != null ? " at " + saved.getServiceAddress() : "";
+        if (saved.getTow() != null) {
+            notificationService.notify(saved.getUserId(),
+                    saved.getGarage().getName() + " is sending a tow truck. You can track it once the driver sets off.", saved.getId());
+            notificationService.notify(technician.getUserId(), "New tow: pick up a " + TowService.vehicleLabel(saved) + where, saved.getId());
+        } else {
+            notificationService.notify(saved.getUserId(),
+                    "Your " + saved.jobLabel() + " booking at " + saved.getGarage().getName() + " has been assigned to a technician.",
+                    saved.getId());
+            notificationService.notify(technician.getUserId(), saved.isAtGarage()
+                    ? "New job: " + saved.jobLabel() + ". A " + TowService.vehicleLabel(saved) + " was towed to your garage."
+                    : "New job: " + saved.jobLabel() + where, saved.getId());
+        }
 
         return saved;
     }

@@ -10,6 +10,7 @@ import Profile from "./pages/Profile.js";
 
 import GetHelp from "./pages/customer/GetHelp.js";
 import GarageResults from "./pages/customer/GarageResults.js";
+import TowTrucks from "./pages/customer/TowTrucks.js";
 import Vehicles from "./pages/customer/Vehicles.js";
 import MyBookings from "./pages/customer/MyBookings.js";
 import RateBooking from "./pages/customer/RateBooking.js";
@@ -34,6 +35,7 @@ const PROTECTED_ROUTES = {
 
   "/customer/home": { role: "ROLE_USER", Component: GetHelp },
   "/customer/results": { role: "ROLE_USER", Component: GarageResults },
+  "/customer/tow-trucks": { role: "ROLE_USER", Component: TowTrucks },
   "/customer/vehicles": { role: "ROLE_USER", Component: Vehicles },
   "/customer/bookings": { role: "ROLE_USER", Component: MyBookings },
   "/customer/rate": { role: "ROLE_USER", Component: RateBooking },

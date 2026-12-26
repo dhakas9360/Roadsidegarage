@@ -98,7 +98,7 @@ public class BookingController {
     @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER')")
     public BookingSummary garageSummary(@PathVariable Long garageId, @RequestParam(required = false) java.time.LocalDate date) {
         assertOwnsGarage(garageId);
-        long today = bookingRepo.countByGarage_IdAndAppointmentDateAndStatusNot(garageId,
+        long today = bookingRepo.countByGarage_IdAndAppointmentDateAndStatusNotAndTowIsNull(garageId,
                 date != null ? date : java.time.LocalDate.now(), BookingStatus.CANCELLED);
         return BookingSummary.of(bookingRepo.summaryOfGarage(garageId), today);
     }

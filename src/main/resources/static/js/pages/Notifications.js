@@ -18,6 +18,7 @@ const announceRead = () => window.dispatchEvent(new CustomEvent("rf:live", { det
 // pick an icon + colour from the message text (notifications are plain strings server-side)
 function kindOf(message) {
   const m = message.toLowerCase();
+  if (m.includes("tow") || m.includes("load")) return { icon: "truck", tone: m.includes("cancel") || m.includes("can't take") ? "red" : "blue" };
   if (m.includes("cancel")) return { icon: "x", tone: "red" };
   if (m.includes("new code")) return { icon: "lock", tone: "amber" };
   if (m.includes("on the way")) return { icon: "navigate", tone: "blue" };

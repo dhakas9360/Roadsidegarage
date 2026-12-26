@@ -8,8 +8,10 @@ import { RatingStars } from "../../components/RatingStars.js";
 import { SkeletonList, EmptyState } from "../../components/Spinner.js";
 import { api } from "../../api.js";
 import { navigate } from "../../router.js";
-import { ACTIVE_STATUSES, TRACKABLE_STATUSES, humanize, money, friendlyDate, poll } from "../../lib/format.js";
+import { ACTIVE_STATUSES, humanize, isTrackable, jobTitle, localDate, priceText, friendlyDate, poll } from "../../lib/format.js";
 import TrackingMap from "../../components/TrackingMap.js";
+import TowPanel from "./TowPanel.js";
+import { towInstead } from "./gethelp/useGetHelp.js";
 import { useLive } from "../../live.js";
 import usePages from "../../lib/usePages.js";
 import LoadMore from "../../components/LoadMore.js";
@@ -29,8 +31,29 @@ const STATUS_HINT = {
   COMPLETED: "All done! How did it go?",
 };
 
+const TOW_HINT = {
+  UNASSIGNED: "All tow drivers are busy. You'll get the next free one.",
+  ASSIGNED: "A driver has your request. You'll be able to track the truck once it sets off.",
+  EN_ROUTE: "Your tow truck is on the way.",
+  IN_PROGRESS: "Your driver is with your vehicle.",
+  COMPLETED: "Dropped off! How was the driver?",
+};
+
+const AT_GARAGE_HINT = {
+  UNASSIGNED: "Your vehicle is at the garage. They start as soon as a technician is free.",
+  ASSIGNED: "Your vehicle is at the garage. A technician starts on it soon.",
+  IN_PROGRESS: "The garage is working on it.",
+};
+
+function hintFor(b) {
+  if (b.tow) return b.tow.loadedAt && b.status === "IN_PROGRESS" ? "Your vehicle is on the truck." : TOW_HINT[b.status] || STATUS_HINT[b.status];
+  return (b.atGarage && AT_GARAGE_HINT[b.status]) || STATUS_HINT[b.status];
+}
+
 /** The 4-digit code the customer reads out to confirm the job is really done. */
-function CompletionCode({ code, status }) {
+function CompletionCode({ code, status, tow, atGarage }) {
+  const who = tow ? "driver" : atGarage ? "garage" : "technician";
+
   if (!code) return null;
   return html`
     <div className="otp-box">
@@ -40,12 +63,14 @@ function CompletionCode({ code, status }) {
       <div className="otp-text">
         <strong>Your completion code</strong>
         ${status === "IN_PROGRESS"
-          ? "Give this to the technician only once your vehicle is fixed."
-          : "Keep it private — share it with the technician only when the job is done."}
+          ? `Give this to the ${who} only once your vehicle is ${tow ? "dropped off" : "fixed"}.`
+          : `Keep it private — share it with the ${who} only when the job is done.`}
       </div>
     </div>
   `;
 }
+
+const vehicleName = (b) => b.vehicle.model || humanize(b.vehicle.vehicleType.name);
 
 export default function MyBookings() {
   const pages = usePages("/api/bookings/my", { isPaged: (b) => !ACTIVE_STATUSES.has(b.status) });
@@ -72,10 +97,13 @@ export default function MyBookings() {
     }
   };
 
-  const activeCount = bookings.filter((b) => ACTIVE_STATUSES.has(b.status)).length;
+  // a visit that ended in "needs towing" stays on top that day and the next, or until something new is booked for the vehicle
+  const waitsForTow = (b) => b.needsTow && b.appointmentDate >= localDate(-1) && !bookings.some((o) => o.id > b.id && o.vehicle.id === b.vehicle.id);
+  const isActive = (b) => ACTIVE_STATUSES.has(b.status) || waitsForTow(b);
+  const activeCount = bookings.filter(isActive).length;
   const effectiveFilter = filter ?? (activeCount > 0 ? "active" : "all");
   const visible = bookings.filter((b) =>
-    effectiveFilter === "all" ? true : effectiveFilter === "active" ? ACTIVE_STATUSES.has(b.status) : !ACTIVE_STATUSES.has(b.status)
+    effectiveFilter === "all" ? true : effectiveFilter === "active" ? isActive(b) : !isActive(b)
   );
 
   return html`
@@ -113,24 +141,34 @@ export default function MyBookings() {
           <article key=${b.id} className="card fade-in">
             <div className="card-row top">
               <div style=${{ minWidth: 0 }}>
-                <p className="card-title">${humanize(b.faultType.name)}</p>
+                <p className="card-title">${jobTitle(b)}</p>
                 <p className="card-sub">${b.garage.name} · ${friendlyDate(b.appointmentDate)}</p>
               </div>
-              <${StatusBadge} status=${b.status} />
+              <${StatusBadge} booking=${b} />
             </div>
 
-            <${StatusTracker} status=${b.status} />
-            ${STATUS_HINT[b.status] && html`<p className="hint" style=${{ marginTop: 10 }}>${STATUS_HINT[b.status]}</p>`}
-            ${TRACKABLE_STATUSES.has(b.status) && html`<${TrackingMap} bookingId=${b.id} status=${b.status} />`}
-            <${CompletionCode} code=${b.completionCode} status=${b.status} />
+            <${StatusTracker} booking=${b} />
+            ${hintFor(b) && html`<p className="hint" style=${{ marginTop: 10 }}>${hintFor(b)}</p>`}
+            ${b.tow && ACTIVE_STATUSES.has(b.status) && html`<${TowPanel} booking=${b} onChange=${load} />`}
+            ${isTrackable(b) && html`<${TrackingMap} booking=${b} />`}
+            ${waitsForTow(b) &&
+            html`
+              <div className="tow-box ask">
+                <strong className="tow-title">Your ${vehicleName(b)} needs a tow truck</strong>
+                <span>Your technician couldn't fix it at the roadside. There's nothing to pay for this visit.</span>
+                <${Button} type="button" icon="truck" onClick=${() => towInstead(b)}>Get a tow truck<//>
+              </div>
+            `}
+            <${CompletionCode} code=${b.completionCode} status=${b.status} tow=${b.tow} atGarage=${b.atGarage} />
 
             <div className="meta-list">
-              <span className="meta"><${Icon} name="car" size=${15} /> ${b.vehicle.model || humanize(b.vehicle.vehicleType.name)}${b.vehicle.licensePlate ? ` · ${b.vehicle.licensePlate}` : ""}</span>
+              <span className="meta"><${Icon} name="car" size=${15} /> ${vehicleName(b)}${b.vehicle.licensePlate ? ` · ${b.vehicle.licensePlate}` : ""}</span>
               ${b.serviceAddress && html`<span className="meta"><${Icon} name="pin" size=${15} /> ${b.serviceAddress}</span>`}
+              ${b.tow?.name && !ACTIVE_STATUSES.has(b.status) && html`<span className="meta"><${Icon} name="truck" size=${15} /> To ${b.tow.name}</span>`}
               ${b.technicianName &&
               html`
                 <span className="meta">
-                  <${Icon} name="wrench" size=${15} /><span>${b.technicianName}</span>
+                  <${Icon} name=${b.tow ? "user" : "wrench"} size=${15} /><span>${b.technicianName}</span>
                   ${b.technicianPhone && ACTIVE_STATUSES.has(b.status) && html`<span className="meta-sep">·</span><a href=${`tel:${b.technicianPhone}`}>${b.technicianPhone}</a>`}
                 </span>
               `}
@@ -138,15 +176,16 @@ export default function MyBookings() {
             </div>
 
             <div className="card-footer">
-              <span className="price-sm">${money(b.quotedPrice)}</span>
+              <span className="price-sm">${priceText(b)}</span>
               <div className="card-actions">
                 ${b.technicianPhone &&
                 ACTIVE_STATUSES.has(b.status) &&
                 html`<a className="btn btn-outline btn-sm" href=${`tel:${b.technicianPhone}`}><${Icon} name="phone" size=${15} /><span>Call</span></a>`}
                 ${ACTIVE_STATUSES.has(b.status) &&
+                !b.tow?.loadedAt &&
                 html`<${ConfirmButton} size="sm" confirmLabel="Confirm cancel" loading=${busyId === b.id} onConfirm=${() => cancel(b.id)}>Cancel<//>`}
                 ${b.status === "COMPLETED" &&
-                html`<${Button} size="sm" icon="star" onClick=${() => navigate(`/customer/rate?id=${b.id}`)}>Rate the job<//>`}
+                html`<${Button} size="sm" icon="star" onClick=${() => navigate(`/customer/rate?id=${b.id}${b.tow ? "&tow=1" : ""}`)}>${b.tow ? "Rate the driver" : "Rate the job"}<//>`}
               </div>
             </div>
           </article>

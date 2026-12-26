@@ -17,6 +17,7 @@ public class TrackingResponse {
     private Double technicianLatitude;
     private Double technicianLongitude;
     private LocalDateTime locationUpdatedAt;
+    /** where the technician is heading: the customer, or towingTo once the vehicle is on the truck */
     private Double serviceLatitude;
     private Double serviceLongitude;
     /** straight-line km between technician and service point; null when either is unknown */
@@ -25,4 +26,6 @@ public class TrackingResponse {
     private Integer etaMinutes;
     /** true when the last location report is older than a couple of minutes */
     private boolean stale;
+    /** name of the place the vehicle is being towed to; null until it's on the truck */
+    private String towingTo;
 }

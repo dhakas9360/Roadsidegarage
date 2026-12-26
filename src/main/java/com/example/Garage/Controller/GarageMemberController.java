@@ -73,6 +73,13 @@ public class GarageMemberController {
         return ResponseEntity.ok(reload(garageTeam.approve(id, currentUserService.getCurrentUserId())));
     }
 
+    /** Lets a technician drive the tow truck, or not any more. Only tow drivers get towing jobs. */
+    @PatchMapping("/{id}/tow-driver")
+    @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER')")
+    public ResponseEntity<GarageMember> setTowDriver(@PathVariable Long id, @RequestParam boolean canTow) {
+        return ResponseEntity.ok(reload(garageTeam.setTowDriver(id, currentUserService.getCurrentUserId(), canTow)));
+    }
+
     /** Decline a request to join. */
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('ROLE_GARAGE_OWNER')")

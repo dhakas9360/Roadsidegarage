@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.TreeSet;
 
 /**
  * Database row locks that make simultaneous requests take turns.
@@ -20,7 +21,9 @@ import java.util.List;
  *
  * Rules that keep this deadlock-free:
  *  - lock first, before reading the rows you're about to check (anything read earlier may be stale);
- *  - a transaction locks at most one garage, and a vehicle only after its garage (placing a booking).
+ *  - a transaction locks at most one garage, and a vehicle only after its garage (placing a booking);
+ *  - the exception is finishing a tow, which also starts a repair at another garage: it locks both garages up
+ *    front, always the lower id first (lockGaragesOfBooking).
  *
  * The lookups use plain SQL on purpose: they must not load entities into the persistence context
  * before the lock is held.
@@ -46,6 +49,17 @@ public class GarageLocks {
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockGarageOfBooking(Long bookingId) {
         lockGarage(scalar("SELECT garage_id FROM bookings WHERE id = ?", bookingId, "Booking not found"));
+    }
+
+    /** Locks the garage a booking belongs to and, for a tow, the garage the vehicle is going to. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockGaragesOfBooking(Long bookingId) {
+        Long own = scalar("SELECT garage_id FROM bookings WHERE id = ?", bookingId, "Booking not found");
+        List<?> drop = em.createNativeQuery("SELECT t.drop_garage_id FROM bookings b JOIN tows t ON t.id = b.tow_id "
+                + "WHERE b.id = ? AND t.drop_garage_id IS NOT NULL").setParameter(1, bookingId).getResultList();
+        TreeSet<Long> ids = new TreeSet<>(List.of(own));
+        drop.forEach(id -> ids.add(((Number) id).longValue()));
+        ids.forEach(this::lockGarage);
     }
 
     /** Locks the garage a technician works at. */

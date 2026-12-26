@@ -1,5 +1,7 @@
 package com.example.Garage.service;
 
+import com.example.Garage.Model.Booking;
+import com.example.Garage.Model.Garage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -9,8 +11,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -42,6 +46,26 @@ public class LiveUpdateService {
         // first event confirms the stream is open (and flushes headers through proxies)
         send(userId, emitter, "ready", Map.of("userId", userId));
         return emitter;
+    }
+
+    /** Tell everyone who can see a booking that it changed. For a tow that includes the garage the vehicle goes to. */
+    public void bookingChanged(Booking booking) {
+        Garage garage = booking.getGarage();
+        Set<Long> recipients = new LinkedHashSet<>();
+        recipients.add(booking.getUserId());
+        if (garage != null) recipients.add(garage.getOwnerUserId());
+        if (booking.getAssignedMember() != null) recipients.add(booking.getAssignedMember().getUserId());
+        recipients.remove(null);
+        recipients.forEach(userId -> sendToUser(userId, "booking", bookingEvent(booking, garage)));
+
+        Garage goingTo = booking.getTow() == null ? null : booking.getTow().getGarage();
+        if (goingTo != null && (garage == null || !goingTo.getId().equals(garage.getId()))) {
+            sendToUser(goingTo.getOwnerUserId(), "booking", bookingEvent(booking, goingTo));
+        }
+    }
+
+    private static Map<String, Object> bookingEvent(Booking booking, Garage garage) {
+        return Map.of("bookingId", booking.getId(), "status", String.valueOf(booking.getStatus()), "garageId", garage == null ? -1 : garage.getId());
     }
 
     /** Send an event to every open stream of a user, after the current transaction commits. */

@@ -8,8 +8,8 @@ import { SkeletonList, EmptyState } from "../../../components/Spinner.js";
 import { APP_NAME } from "../../../lib/brand.js";
 import { api } from "../../../api.js";
 import { navigate } from "../../../router.js";
-import { VEHICLE_EMOJI, humanize, money } from "../../../lib/format.js";
-import { searchPlaces } from "./useGetHelp.js";
+import { VEHICLE_EMOJI, humanize, jobTitle, money } from "../../../lib/format.js";
+import PlaceSearch from "../../../components/PlaceSearch.js";
 
 /** What to show instead of the page: still loading, couldn't load, or no vehicle yet. Null when it can be shown. */
 export function notReady(help) {
@@ -57,9 +57,9 @@ export function ActiveBooking({ booking }) {
     <button type="button" className="gh-active" onClick=${() => navigate("/customer/bookings")}>
       <span className="gh-active-text">
         <strong>${booking.garage.name}</strong>
-        <span>${humanize(booking.faultType.name)}. Tap to track it.</span>
+        <span>${jobTitle(booking)}. Tap to track it.</span>
       </span>
-      <${StatusBadge} status=${booking.status} />
+      <${StatusBadge} booking=${booking} />
     </button>
   `;
 }
@@ -80,6 +80,17 @@ export function SeeGarages({ help }) {
   return html`<${Button} type="button" size="lg" disabled=${!canContinue} iconRight=${canContinue ? "chevron" : undefined} onClick=${() => help.seeGarages()}>${label}<//>`;
 }
 
+/** For towing: how many trucks there are, then on to the last question. */
+export function NextForTowing({ help, onNext }) {
+  const { matches, cheapest, canContinue } = help;
+  if (help.vehicleBusy) return html`<${SeeGarages} help=${help} />`;
+  let label = "Next";
+  if (matches.status === "loading" || matches.status === "idle") label = "Checking tow trucks…";
+  else if (matches.status === "ready" && !matches.garages.length) label = "No tow truck here yet";
+  else if (matches.status === "ready") label = `${matches.garages.length} tow truck${matches.garages.length === 1 ? "" : "s"}, from ${money(cheapest)}`;
+  return html`<${Button} type="button" size="lg" disabled=${!canContinue} iconRight=${canContinue ? "chevron" : undefined} onClick=${onNext}>${label}<//>`;
+}
+
 /** Why nothing can be booked for these answers, when that's the case. */
 export function NoGarageNote({ help }) {
   const { matches, fault, vehicle } = help;
@@ -87,6 +98,9 @@ export function NoGarageNote({ help }) {
     return html`<div className="alert alert-warning" role="status"><span className="alert-text">Your ${vehicleLabel(vehicle)} already has a booking. Track or cancel that one, or choose another vehicle.</span></div>`;
   }
   if (matches.status !== "ready" || matches.garages.length) return null;
+  if (help.towing) {
+    return html`<div className="alert alert-warning" role="status"><span className="alert-text">No garage within ${matches.radiusKm} km tows this type of vehicle yet. Check that the place is right, or call a local tow service.</span></div>`;
+  }
   const job = `${humanize(fault.name).toLowerCase()} on a ${humanize(vehicle.vehicleType.name)}`;
   return html`
     <div className="alert alert-warning" role="status">
@@ -101,29 +115,7 @@ export function NoGarageNote({ help }) {
 
 /** Where are you: GPS in one tap, or type an address and pick the right match. */
 export function PlacePicker({ help }) {
-  const [text, setText] = useState("");
-  const [found, setFound] = useState(null);
-  const [searching, setSearching] = useState(false);
-  const [problem, setProblem] = useState(null);
-
-  const search = async () => {
-    if (!text.trim()) return setProblem("Type an area, road or landmark first.");
-    setSearching(true);
-    setProblem(null);
-    setFound(null);
-    try {
-      const list = await searchPlaces(text.trim());
-      setFound(list);
-      if (!list.length) setProblem("We couldn't find that place. Try a nearby town or landmark.");
-    } catch {
-      setProblem("Address search isn't working right now. Use your current location instead.");
-    } finally {
-      setSearching(false);
-    }
-    return undefined;
-  };
-
-  const pick = (p) => help.choosePlace({ lat: Number(p.lat.toFixed(5)), lng: Number(p.lng.toFixed(5)), name: p.name });
+  const pick = (p) => help.choosePlace({ lat: p.lat, lng: p.lng, name: p.name });
 
   return html`
     <div className="gh-place-picker">
@@ -136,31 +128,7 @@ export function PlacePicker({ help }) {
           <span className="gh-row-text"><strong>Same place as last time</strong><span>${help.lastPlace.name}</span></span>
         </button>
       `}
-      <label htmlFor="gh-address" className="gh-or">Or type where you are</label>
-      <div className="input-row">
-        <input
-          id="gh-address"
-          className="input"
-          placeholder="Area, road or landmark"
-          value=${text}
-          onChange=${(e) => setText(e.target.value)}
-          onKeyDown=${(e) => {
-            if (e.key !== "Enter") return;
-            e.preventDefault();
-            search();
-          }}
-        />
-        <${Button} type="button" variant="outline" size="sm" icon="search" loading=${searching} onClick=${search}>Search<//>
-      </div>
-      ${problem && html`<p className="gh-problem" role="alert">${problem}</p>`}
-      ${found?.map(
-        (p, i) => html`
-          <button type="button" key=${i} className="gh-row" onClick=${() => pick(p)}>
-            <span className="gh-row-icon"><${Icon} name="pin" size=${20} /></span>
-            <span className="gh-row-text"><strong>${p.name}</strong><span>${p.detail}</span></span>
-          </button>
-        `
-      )}
+      <${PlaceSearch} id="gh-address" label="Or type where you are" failHint="Use your current location instead." onPick=${pick} />
     </div>
   `;
 }
@@ -187,7 +155,7 @@ export function DescribeIt({ faults, onAnswer, onClose }) {
     return undefined;
   };
 
-  const known = guess && faults.some((f) => f.id === guess.faultTypeId);
+  const known = guess && faults.find((f) => f.id === guess.faultTypeId);
 
   return html`
     <div className="gh-describe fade-in">
@@ -199,10 +167,11 @@ export function DescribeIt({ faults, onAnswer, onClose }) {
             <div className="gh-guess" role="status">
               <strong>Sounds like: ${humanize(guess.faultTypeName)}</strong>
               <span>${guess.explanation}</span>
+              ${known.workshopOnly && html`<span>This can only be fixed at a garage, so your vehicle needs a tow truck.</span>`}
             </div>
             <div className="btn-row">
               <${Button} type="button" variant="outline" onClick=${onClose}>Pick myself<//>
-              <${Button} type="button" icon="check" onClick=${() => onAnswer(guess.faultTypeId)}>That's it<//>
+              <${Button} type="button" icon="check" onClick=${() => onAnswer(guess.faultTypeId)}>${known.workshopOnly ? "Get a tow truck" : "That's it"}<//>
             </div>
           `
         : html`

@@ -13,6 +13,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class NotificationService {
 
+    private static final int MAX_LENGTH = 255; // the database column
+
     private final NotificationRepo notificationRepo;
     private final LiveUpdateService liveUpdateService;
 
@@ -21,7 +23,8 @@ public class NotificationService {
 
         Notification notification = new Notification();
         notification.setUserId(userId);
-        notification.setMessage(message);
+        // names and addresses can be long; losing the end of a message is better than losing the booking with it
+        notification.setMessage(message.length() > MAX_LENGTH ? message.substring(0, MAX_LENGTH - 1) + "…" : message);
         notification.setBookingId(bookingId);
         notification.setCreatedAt(LocalDateTime.now());
         Notification saved = notificationRepo.save(notification);

@@ -9,7 +9,7 @@ import { api } from "../api.js";
 import { useAuth } from "../auth.js";
 import { navigate } from "../router.js";
 import { getTheme, applyTheme } from "../theme.js";
-import { humanize, friendlyDate, money } from "../lib/format.js";
+import { friendlyDate, jobTitle, money } from "../lib/format.js";
 
 const ROLE_LABELS = {
   ROLE_USER: "Customer",
@@ -161,10 +161,10 @@ export default function Profile() {
           (o) => html`
             <div key=${o.id} className="card card-row">
               <div style=${{ minWidth: 0 }}>
-                <p className="card-title" style=${{ fontSize: 15 }}>${humanize(o.faultType.name)}</p>
+                <p className="card-title" style=${{ fontSize: 15 }}>${jobTitle(o)}</p>
                 <p className="card-sub">${o.garage.name} · ${friendlyDate(o.appointmentDate)}</p>
               </div>
-              <${StatusBadge} status=${o.status} />
+              <${StatusBadge} booking=${o} />
             </div>
           `
         )}
