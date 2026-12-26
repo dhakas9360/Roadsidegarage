@@ -71,7 +71,8 @@ class LiveTrackingFlowTest {
             garageId = call(post("/api/garages"), owner, Map.of("name", "LT garage " + n, "address", "1 Road",
                     "latitude", lat, "longitude", lng, "dailyCapacity", 10)).body().get("id").asLong();
             call(post("/api/garages/" + garageId + "/prices"), owner, Map.of("faultTypeId", fault, "vehicleTypeId", vtype, "price", 300));
-            assertThat(call(post("/api/garage-members/join"), tech, Map.of("garageId", garageId)).status()).isEqualTo(200);
+            long memberId = call(post("/api/garage-members/join"), tech, Map.of("garageId", garageId)).body().get("id").asLong();
+            assertThat(call(patch("/api/garage-members/" + memberId + "/approve"), owner, null).status()).isEqualTo(200);
             long vehicle = call(post("/api/vehicles"), customer, Map.of("vehicleTypeId", vtype)).body().get("id").asLong();
             Resp b = call(post("/api/bookings/place"), customer, Map.of("garageId", garageId, "faultTypeId", fault,
                     "vehicleId", vehicle, "appointmentDate", LocalDate.now().toString(), "serviceAddress", "Highway km 12",

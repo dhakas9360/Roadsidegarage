@@ -52,6 +52,7 @@ class ConcurrentBookingTest {
                 "--spring.datasource.url=" + pg.getJdbcUrl("postgres", "postgres"),
                 "--spring.datasource.username=postgres",
                 "--spring.datasource.password=",
+                "--jwt.secret=" + UUID.randomUUID() + UUID.randomUUID(),
                 "--spring.datasource.driverClassName=org.postgresql.Driver",
                 "--spring.devtools.restart.enabled=false",
                 "--garage.assignment.max-active-jobs=3");
@@ -104,6 +105,7 @@ class ConcurrentBookingTest {
     static String technician(long garageId) throws Exception {
         String tech = account("ROLE_GARAGE_MEMBER");
         assertThat(call("POST", "/api/garage-members/join", tech, Map.of("garageId", garageId)).status()).isEqualTo(200);
+        db.update("update garage_members set approved = true where garage_id = ?", garageId); // approving has its own tests
         return tech;
     }
 

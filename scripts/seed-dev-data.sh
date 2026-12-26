@@ -32,8 +32,10 @@ for f in $FAULTS; do for v in $VTYPES; do
     -d "{\"faultTypeId\":$f,\"vehicleTypeId\":$v,\"price\":$((300 + f * 50 + v * 20))}" >/dev/null
 done; done
 
-curl -s -X POST "$BASE/api/garage-members/join" -H "$J" -H "Authorization: Bearer $TECH" \
-  -d "{\"garageId\":$GARAGE_ID}" >/dev/null
+MEMBER_ID=$(curl -s -X POST "$BASE/api/garage-members/join" -H "$J" -H "Authorization: Bearer $TECH" \
+  -d "{\"garageId\":$GARAGE_ID}" \
+  | sed -E 's/^\{"id":([0-9]+).*/\1/')
+curl -s -X PATCH "$BASE/api/garage-members/$MEMBER_ID/approve" -H "Authorization: Bearer $OWNER" >/dev/null
 
 SEDAN=$(curl -s "$BASE/api/vehicle-types" -H "Authorization: Bearer $CUST" | grep -oE '"id":[0-9]+,"name":"SEDAN"' | grep -oE '[0-9]+')
 curl -s -X POST "$BASE/api/vehicles" -H "$J" -H "Authorization: Bearer $CUST" \

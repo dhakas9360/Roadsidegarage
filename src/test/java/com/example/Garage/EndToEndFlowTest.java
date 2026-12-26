@@ -113,6 +113,7 @@ class EndToEndFlowTest {
             String tech = user("ROLE_GARAGE_MEMBER");
             Resp j = call(post("/api/garage-members/join"), tech, Map.of("garageId", garageId));
             assertThat(j.status()).isEqualTo(200);
+            assertThat(call(patch("/api/garage-members/" + j.body().get("id").asLong() + "/approve"), owner, null).status()).isEqualTo(200);
             return tech;
         }
 

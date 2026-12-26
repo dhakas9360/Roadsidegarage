@@ -32,7 +32,7 @@ public class AssignmentService {
      */
     public GarageMember assignTechnician(Booking booking) {
         Garage garage = booking.getGarage();
-        List<GarageMember> candidates = garageMemberRepo.findByGarageAndAvailable(garage, true).stream()
+        List<GarageMember> candidates = garageMemberRepo.findByGarageAndAvailableTrueAndApprovedTrue(garage).stream()
                 .filter(m -> activeJobs(m) < maxActiveJobs)
                 .sorted(Comparator.comparing((GarageMember m) -> m.getRating() == null ? 0.0 : m.getRating()).reversed()
                         .thenComparing(AssignmentService::activeJobs)

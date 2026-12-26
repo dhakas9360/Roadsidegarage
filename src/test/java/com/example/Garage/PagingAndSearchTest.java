@@ -107,6 +107,7 @@ class PagingAndSearchTest {
         Shop(BookingStatus... statuses) throws Exception {
             assertThat(call(post("/api/garage-members/join"), tech[1], Map.of("garageId", garage.getId())).getStatus()).isEqualTo(200);
             member = members.findByUserId(users.findByUsername(tech[0]).orElseThrow().getId()).orElseThrow();
+            assertThat(call(patch("/api/garage-members/" + member.getId() + "/approve"), owner[1], null).getStatus()).isEqualTo(200);
             Long customerId = users.findByUsername(customer[0]).orElseThrow().getId();
             vehicle.setUserId(customerId);
             vehicle.setVehicleType(vehicleTypes.findAll().get(0));
